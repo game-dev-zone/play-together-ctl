@@ -36,9 +36,33 @@ type VoicePolicy struct {
 	AllowedSpeakerIDs []string  `json:"allowedSpeakerIds"`
 	// Groups 是分組語音（選填，docs/voice-groups.md）：生效期間組員只在自己的組裡說話，其他人收不到；
 	// 組員仍聽得到主頻道。一個人最多在一組。狼人殺的夜晚：Mode allowlist、AllowedSpeakerIDs 空、Groups 放狼人
-	Groups              []VoiceGroup `json:"groups,omitempty"`
-	EffectiveAtServerMs int64        `json:"effectiveAtServerMs"`
-	ExpiresAtServerMs   int64        `json:"expiresAtServerMs"`
+	Groups []VoiceGroup `json:"groups,omitempty"`
+	// Video 是鏡頭規則（選填，玩聚視訊）：生效期間誰可以送畫面，和發言規則同時切換。
+	// 只能限制、不能替玩家打開鏡頭；玩家要自己打開，輪到時也要自己點。帶 Video 時 Epoch 必填
+	Video *VoiceVideo `json:"video,omitempty"`
+	// Epoch 是房間目前的局數（兌換啟動碼回傳的 epoch）；帶 Video 時必填，房主重新開始後舊局的規則不能再改鏡頭
+	Epoch               *int  `json:"epoch,omitempty"`
+	EffectiveAtServerMs int64 `json:"effectiveAtServerMs"`
+	ExpiresAtServerMs   int64 `json:"expiresAtServerMs"`
+}
+
+// VideoMode 是鏡頭規則的模式。
+type VideoMode string
+
+const (
+	VideoOpen      VideoMode = "open"      // 不限制（和沒有 Video 一樣）
+	VideoSpeakers  VideoMode = "speakers"  // 依這條規則現在能發言的人（輪流發言：只有發言的人）
+	VideoAllowlist VideoMode = "allowlist" // AllowedPlayerIDs 裡的人
+	VideoOff       VideoMode = "off"       // 沒有人（例如夜晚）
+)
+
+// VideoMaxCameras 是同一房間同時送畫面的上限；allowlist 名單最多這麼多人
+const VideoMaxCameras = 6
+
+// VoiceVideo 是發言規則裡的鏡頭規則。
+type VoiceVideo struct {
+	Mode             VideoMode `json:"mode"`
+	AllowedPlayerIDs []string  `json:"allowedPlayerIds,omitempty"`
 }
 
 // VoiceGroup 是一個語音分組。ID 只能用小寫英文、數字、底線、連字號（英文開頭，最多 16 字）
@@ -124,6 +148,33 @@ func (p VoicePolicy) Validate() error {
 			if listens[l]++; listens[l] > VoiceMaxListenGroups {
 				return fmt.Errorf("一個人最多旁聽 %d 組", VoiceMaxListenGroups)
 			}
+		}
+	}
+	if p.Epoch != nil && *p.Epoch < 0 {
+		return errors.New("epoch 不得為負數")
+	}
+	if v := p.Video; v != nil {
+		if p.Epoch == nil {
+			return errors.New("有鏡頭規則（video）時 epoch 必填")
+		}
+		switch v.Mode {
+		case VideoAllowlist:
+			if len(v.AllowedPlayerIDs) > VideoMaxCameras {
+				return fmt.Errorf("鏡頭名單最多 %d 人", VideoMaxCameras)
+			}
+			seen := map[string]bool{}
+			for _, id := range v.AllowedPlayerIDs {
+				if id == "" || seen[id] {
+					return errors.New("鏡頭名單不得為空字串或重複")
+				}
+				seen[id] = true
+			}
+		case VideoOpen, VideoSpeakers, VideoOff:
+			if len(v.AllowedPlayerIDs) > 0 {
+				return fmt.Errorf("鏡頭規則 %s 模式不帶名單", v.Mode)
+			}
+		default:
+			return fmt.Errorf("未知的鏡頭規則模式：%q", v.Mode)
 		}
 	}
 	return nil

@@ -1589,7 +1589,15 @@ var hn = /* @__PURE__ */ W({
 	id: (/* @__PURE__ */ B()).check(/* @__PURE__ */ R(/^[a-z][a-z0-9_-]{0,15}$/)),
 	members: (/* @__PURE__ */ U(X)).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(64)),
 	listeners: /* @__PURE__ */ q((/* @__PURE__ */ U(X)).check(/* @__PURE__ */ I(64)))
-});
+}), gn = (/* @__PURE__ */ W({
+	mode: /* @__PURE__ */ G([
+		"open",
+		"speakers",
+		"allowlist",
+		"off"
+	]),
+	allowedPlayerIds: /* @__PURE__ */ q((/* @__PURE__ */ U(X)).check(/* @__PURE__ */ I(6)))
+})).check(/* @__PURE__ */ Y((e) => e.mode === "allowlist" || (e.allowedPlayerIds ?? []).length === 0, "open / speakers / off 模式不帶名單"), /* @__PURE__ */ Y((e) => new Set(e.allowedPlayerIds ?? []).size === (e.allowedPlayerIds ?? []).length, "鏡頭名單不得重複"));
 (/* @__PURE__ */ W({
 	roomId: X,
 	gameInstanceId: X,
@@ -1597,9 +1605,11 @@ var hn = /* @__PURE__ */ W({
 	mode: qt,
 	allowedSpeakerIds: /* @__PURE__ */ Bt((/* @__PURE__ */ U(X)).check(/* @__PURE__ */ I(64)), []),
 	groups: /* @__PURE__ */ q((/* @__PURE__ */ U(hn)).check(/* @__PURE__ */ I(8))),
+	video: /* @__PURE__ */ q(gn),
+	epoch: /* @__PURE__ */ q(V().check(/* @__PURE__ */ P(0))),
 	effectiveAtServerMs: V().check(/* @__PURE__ */ F()),
 	expiresAtServerMs: V().check(/* @__PURE__ */ F())
-})).check(/* @__PURE__ */ Y((e) => e.expiresAtServerMs > e.effectiveAtServerMs, "expiresAtServerMs 必須晚於 effectiveAtServerMs"), /* @__PURE__ */ Y((e) => e.mode !== "turn" || e.allowedSpeakerIds.length === 1, "turn 模式必須剛好一位發言者"), /* @__PURE__ */ Y((e) => e.mode !== "open" && e.mode !== "host_only" || e.allowedSpeakerIds.length === 0, "open / host_only 模式不帶發言者名單"), /* @__PURE__ */ Y((e) => new Set(e.allowedSpeakerIds).size === e.allowedSpeakerIds.length, "發言者名單不得重複"), /* @__PURE__ */ Y((e) => new Set((e.groups ?? []).map((e) => e.id)).size === (e.groups ?? []).length, "分組 id 不得重複"), /* @__PURE__ */ Y((e) => {
+})).check(/* @__PURE__ */ Y((e) => e.expiresAtServerMs > e.effectiveAtServerMs, "expiresAtServerMs 必須晚於 effectiveAtServerMs"), /* @__PURE__ */ Y((e) => !e.video || e.epoch !== void 0, "有鏡頭規則（video）時 epoch 必填"), /* @__PURE__ */ Y((e) => e.mode !== "turn" || e.allowedSpeakerIds.length === 1, "turn 模式必須剛好一位發言者"), /* @__PURE__ */ Y((e) => e.mode !== "open" && e.mode !== "host_only" || e.allowedSpeakerIds.length === 0, "open / host_only 模式不帶發言者名單"), /* @__PURE__ */ Y((e) => new Set(e.allowedSpeakerIds).size === e.allowedSpeakerIds.length, "發言者名單不得重複"), /* @__PURE__ */ Y((e) => new Set((e.groups ?? []).map((e) => e.id)).size === (e.groups ?? []).length, "分組 id 不得重複"), /* @__PURE__ */ Y((e) => {
 	let t = (e.groups ?? []).flatMap((e) => e.members);
 	return new Set(t).size === t.length;
 }, "一個人最多在一組"), /* @__PURE__ */ Y((e) => (e.groups ?? []).every((e) => {
@@ -1642,7 +1652,7 @@ function Q(e) {
 	}, Q(e);
 }
 // \0@oxc-project+runtime@0.156.0/helpers/esm/toPrimitive.js
-function gn(e, t) {
+function _n(e, t) {
 	if (Q(e) != "object" || !e) return e;
 	var n = e[Symbol.toPrimitive];
 	if (n !== void 0) {
@@ -1653,13 +1663,13 @@ function gn(e, t) {
 	return (t === "string" ? String : Number)(e);
 }
 // \0@oxc-project+runtime@0.156.0/helpers/esm/toPropertyKey.js
-function _n(e) {
-	var t = gn(e, "string");
+function vn(e) {
+	var t = _n(e, "string");
 	return Q(t) == "symbol" ? t : t + "";
 }
 // \0@oxc-project+runtime@0.156.0/helpers/esm/defineProperty.js
-function vn(e, t, n) {
-	return (t = _n(t)) in e ? Object.defineProperty(e, t, {
+function yn(e, t, n) {
+	return (t = vn(t)) in e ? Object.defineProperty(e, t, {
 		value: n,
 		enumerable: !0,
 		configurable: !0,
@@ -1667,8 +1677,8 @@ function vn(e, t, n) {
 	}) : e[t] = n, e;
 }
 // src/index.ts
-var yn = "0.1.0";
-function bn(e = window) {
+var bn = "0.1.0";
+function xn(e = window) {
 	return {
 		embedded: e.parent !== e,
 		parent: e.parent,
@@ -1685,9 +1695,9 @@ function bn(e = window) {
 		}
 	};
 }
-var xn = 15e4, $ = class {
+var Sn = 15e4, $ = class {
 	constructor() {
-		vn(this, "map", /* @__PURE__ */ new Map());
+		yn(this, "map", /* @__PURE__ */ new Map());
 	}
 	on(e, t) {
 		let n = this.map.get(e);
@@ -1701,7 +1711,7 @@ var xn = 15e4, $ = class {
 		}
 	}
 };
-function Sn(e, t, n) {
+function Cn(e, t, n) {
 	let r = n - t, i = r / 1e3 % 6, a = {
 		playerId: "mock-player",
 		sessionId: `mock-${t}`,
@@ -1728,16 +1738,16 @@ function Sn(e, t, n) {
 		confidence: .92
 	};
 }
-var Cn = class extends Error {
+var wn = class extends Error {
 	constructor() {
 		super("無法和玩聚平台完成握手（逾時）"), this.name = "HandshakeTimeoutError";
 	}
 };
-function wn() {
+function Tn() {
 	let e = /* @__PURE__ */ new Uint8Array(16);
 	return crypto.getRandomValues(e), Array.from(e, (e) => e.toString(16).padStart(2, "0")).join("");
 }
-function Tn(e, t, n, r, i) {
+function En(e, t, n, r, i) {
 	let a = new $(), o = new $(), s = new $(), c = new $(), l, u = (e) => {
 		l !== void 0 && (clearInterval(l), l = void 0, c.emit("state", {
 			state: "stopped",
@@ -1800,7 +1810,7 @@ function Tn(e, t, n, r, i) {
 						reason: "busy"
 					});
 					let i = Date.now(), a = 0;
-					c.emit("state", { state: "started" }), l = setInterval(() => c.emit("pitch", Sn(a++, i, Date.now())), 25);
+					c.emit("state", { state: "started" }), l = setInterval(() => c.emit("pitch", Cn(a++, i, Date.now())), 25);
 				},
 				stop: () => e === "platform" ? n("pitch.stop", {}) : u("game"),
 				on: (e, t) => c.on(e, t)
@@ -1835,7 +1845,7 @@ function Tn(e, t, n, r, i) {
 				purchase: (t) => new Promise((r) => {
 					if (e === "mock" || !/^pur_[A-Za-z0-9_-]{22}$/.test(t)) return r({ status: "failed" });
 					h.get(t)?.("cancelled");
-					let i = setTimeout(() => a("failed"), xn), a = (e) => {
+					let i = setTimeout(() => a("failed"), Sn), a = (e) => {
 						clearTimeout(i), h.delete(t), r({ status: e });
 					};
 					h.set(t, a), n("purchase.request", { purchaseId: t });
@@ -1843,7 +1853,7 @@ function Tn(e, t, n, r, i) {
 				joinPool: (t) => new Promise((r) => {
 					if (e === "mock" || !/^pool_[A-Za-z0-9_-]{22}$/.test(t)) return r({ status: "failed" });
 					g.get(t)?.("failed");
-					let i = setTimeout(() => a("failed"), xn), a = (e) => {
+					let i = setTimeout(() => a("failed"), Sn), a = (e) => {
 						clearTimeout(i), g.delete(t), r({ status: e });
 					};
 					g.set(t, a), n("pool.request", { poolId: t });
@@ -1877,10 +1887,10 @@ function Tn(e, t, n, r, i) {
 		}
 	};
 }
-function En() {
-	return Tn("mock", {
+function Dn() {
+	return En("mock", {
 		protocolVersion: 1,
-		launchCode: `mock-${wn()}`,
+		launchCode: `mock-${Tn()}`,
 		player: {
 			name: "測試玩家",
 			locale: "zh-TW"
@@ -1888,7 +1898,7 @@ function En() {
 		room: { id: "mock-room" }
 	}, () => {}, () => {}).client;
 }
-function Dn(e) {
+function On(e) {
 	try {
 		let t = new URL(e).searchParams, n = new URL(t.get("pt_dev")), r = t.get("pt_player") ?? "";
 		return n.protocol === "http:" && [
@@ -1903,7 +1913,7 @@ function Dn(e) {
 		return null;
 	}
 }
-async function On(e, t) {
+async function kn(e, t) {
 	let n = {};
 	try {
 		let r = await e.fetch(`${t.origin}/dev/launch-code?player=${t.player}`);
@@ -1921,10 +1931,10 @@ async function On(e, t) {
 			locale: "zh-TW"
 		},
 		room: { id: a }
-	}, s = Mn(n.serverUrl);
-	return s && (o.server = { url: s }), Tn("mock", o, () => {}, () => {}, jn(e, t)).client;
+	}, s = Nn(n.serverUrl);
+	return s && (o.server = { url: s }), En("mock", o, () => {}, () => {}, Mn(e, t)).client;
 }
-function kn(e) {
+function An(e) {
 	let { text: t, phrase: n, slots: r } = e ?? {};
 	if (typeof t != "string" || t === "") return [];
 	let i = {
@@ -1938,7 +1948,7 @@ function kn(e) {
 	}
 	return [i];
 }
-var An = [
+var jn = [
 	"game",
 	"user",
 	"denied",
@@ -1950,7 +1960,7 @@ var An = [
 	"busy",
 	"closed"
 ];
-function jn(e, t) {
+function Mn(e, t) {
 	return (n, r) => {
 		let i = !0, a = !1, o = async () => {
 			if (!a) {
@@ -1962,9 +1972,9 @@ function jn(e, t) {
 					if (s) return;
 					for (let e of Array.isArray(o.results) ? o.results : []) {
 						let t = e.alternatives;
-						Array.isArray(t) && n(t.flatMap((e) => kn(e)));
+						Array.isArray(t) && n(t.flatMap((e) => An(e)));
 					}
-					typeof o.stop == "string" && An.includes(o.stop) && r(o.stop);
+					typeof o.stop == "string" && jn.includes(o.stop) && r(o.stop);
 				} catch {} finally {
 					a = !1;
 				}
@@ -1975,7 +1985,7 @@ function jn(e, t) {
 		};
 	};
 }
-function Mn(e) {
+function Nn(e) {
 	if (typeof e != "string") return null;
 	try {
 		let t = new URL(e);
@@ -1988,10 +1998,10 @@ function Mn(e) {
 		return null;
 	}
 }
-function Nn(e) {
-	let t = e.transport ?? bn(), n = Dn(t.href);
-	if (n) return On(t, n);
-	if (!t.embedded) return Promise.resolve(En());
+function Pn(e) {
+	let t = e.transport ?? xn(), n = On(t.href);
+	if (n) return kn(t, n);
+	if (!t.embedded) return Promise.resolve(Dn());
 	let r = e.platformOrigins.filter((e) => e !== "*");
 	if (r.length === 0) return Promise.reject(/* @__PURE__ */ Error("platformOrigins 未設定：請填入玩聚平台的完整來源"));
 	let i = e.timeoutMs ?? 5e3, a = e.helloIntervalMs ?? 250;
@@ -2007,7 +2017,7 @@ function Nn(e) {
 			} : {},
 			payload: t
 		}), f = () => {
-			let e = d("sdk.hello", { sdkVersion: yn }, !1);
+			let e = d("sdk.hello", { sdkVersion: bn }, !1);
 			for (let n of r) t.post(e, n);
 		}, p = () => {
 			clearInterval(h), clearTimeout(g);
@@ -2020,16 +2030,16 @@ function Nn(e) {
 			else {
 				if (a.type !== "sdk.init" || !a.instance || !a.nonce) return;
 				s = n.origin, c = a.instance, l = a.nonce, p();
-				let r = Tn("platform", a.payload, (e, n) => {
+				let r = En("platform", a.payload, (e, n) => {
 					t.post(d(e, n, !0), s);
 				}, m);
 				u = r.dispatch, e(r.client);
 			}
 		}), h = setInterval(f, a), g = setTimeout(() => {
-			p(), m(), n(new Cn());
+			p(), m(), n(new wn());
 		}, i);
 		f();
 	});
 }
-var Pn = { init: Nn };
-export { Cn as HandshakeTimeoutError, Pn as PlayTogether, yn as SDK_VERSION, bn as browserTransport, Dn as devPlatform, Nn as init, Sn as mockPitchFrame };
+var Fn = { init: Pn };
+export { wn as HandshakeTimeoutError, Fn as PlayTogether, bn as SDK_VERSION, xn as browserTransport, On as devPlatform, Pn as init, Cn as mockPitchFrame };

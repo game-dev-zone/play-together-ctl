@@ -597,6 +597,10 @@ func (f *fakePlatform) voicePolicy(w http.ResponseWriter, r *http.Request) {
 	if len(p.Groups) > 0 {
 		groups = fmt.Sprintf("、分組 %d 組", len(p.Groups))
 	}
+	if p.Video != nil {
+		// 鏡頭規則（玩聚視訊）：本機不檢查局數、也不切換鏡頭，只記錄
+		groups += fmt.Sprintf("、鏡頭 %s", p.Video.Mode)
+	}
 	f.logLocked(ep, 200, fmt.Sprintf("%s（序號 %d%s）；本機不實際切換語音", p.Mode, p.Sequence, groups), true)
 	f.write(w, 200, map[string]any{"ok": true})
 }
