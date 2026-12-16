@@ -1821,7 +1821,7 @@ function speechVocabularySize(v) {
 	let total = 0;
 	for (const phrase of v.phrases) {
 		let n = 1;
-		for (const name of speechPhraseSlots(phrase)) {
+		for (const name of new Set(speechPhraseSlots(phrase))) {
 			const slot = v.slots?.[name];
 			if (!slot || !speechSlotName.test(name)) return -1;
 			const size = slot.type === "integer" ? slot.max - slot.min + 1 : slot.values.length;
@@ -1870,6 +1870,21 @@ var voiceGroupSchema = /* @__PURE__ */ object({
 	/** 選填：旁聽（只聽不說，例如死亡玩家的上帝視角）。不能和這一組的組員重疊，可以是別組的組員 */
 	listeners: /* @__PURE__ */ optional((/* @__PURE__ */ array(id)).check(/* @__PURE__ */ _maxLength(64)))
 });
+/**
+* 發言規則裡的鏡頭規則（選填，docs/video-chat.md 第十一節）：生效期間誰可以送畫面，和發言同時切換。
+* 只能限制、不能替玩家打開鏡頭。open 不限制、speakers 依這條規則能發言的人、allowlist 名單裡的人、off 沒有人
+*/
+var voiceVideoSchema = (/* @__PURE__ */ object({
+	mode: /* @__PURE__ */ _enum([
+		"open",
+		"speakers",
+		"allowlist",
+		"off"
+	]),
+	allowedPlayerIds: /* @__PURE__ */ optional((/* @__PURE__ */ array(id)).check(/* @__PURE__ */ _maxLength(6))),
+	/** 選填：生效期間放大畫面的玩家（例如輪到發言的人）；只放大開著鏡頭的人，名單所有人都看得到，off 不能帶 */
+	focus: /* @__PURE__ */ optional((/* @__PURE__ */ array(id)).check(/* @__PURE__ */ _maxLength(2)))
+})).check(/* @__PURE__ */ refine((v) => v.mode !== "off" || (v.focus ?? []).length === 0, "off 模式不能放大畫面（focus）"), /* @__PURE__ */ refine((v) => new Set(v.focus ?? []).size === (v.focus ?? []).length, "放大畫面（focus）不得重複"), /* @__PURE__ */ refine((v) => v.mode === "allowlist" || (v.allowedPlayerIds ?? []).length === 0, "open / speakers / off 模式不帶名單"), /* @__PURE__ */ refine((v) => new Set(v.allowedPlayerIds ?? []).size === (v.allowedPlayerIds ?? []).length, "鏡頭名單不得重複"));
 var voicePolicySchema = (/* @__PURE__ */ object({
 	roomId: id,
 	gameInstanceId: id,
@@ -1878,9 +1893,13 @@ var voicePolicySchema = (/* @__PURE__ */ object({
 	allowedSpeakerIds: /* @__PURE__ */ _default((/* @__PURE__ */ array(id)).check(/* @__PURE__ */ _maxLength(64)), []),
 	/** 選填：分組語音，最多 8 組，一個人最多在一組 */
 	groups: /* @__PURE__ */ optional((/* @__PURE__ */ array(voiceGroupSchema)).check(/* @__PURE__ */ _maxLength(8))),
+	/** 選填：鏡頭規則；帶的時候 epoch 必填 */
+	video: /* @__PURE__ */ optional(voiceVideoSchema),
+	/** 房間目前的局數（兌換啟動碼回傳的 epoch）；帶 video 時必填 */
+	epoch: /* @__PURE__ */ optional(int().check(/* @__PURE__ */ _gte(0))),
 	effectiveAtServerMs: int().check(/* @__PURE__ */ _positive()),
 	expiresAtServerMs: int().check(/* @__PURE__ */ _positive())
-})).check(/* @__PURE__ */ refine((p) => p.expiresAtServerMs > p.effectiveAtServerMs, "expiresAtServerMs 必須晚於 effectiveAtServerMs"), /* @__PURE__ */ refine((p) => p.mode !== "turn" || p.allowedSpeakerIds.length === 1, "turn 模式必須剛好一位發言者"), /* @__PURE__ */ refine((p) => p.mode !== "open" && p.mode !== "host_only" || p.allowedSpeakerIds.length === 0, "open / host_only 模式不帶發言者名單"), /* @__PURE__ */ refine((p) => new Set(p.allowedSpeakerIds).size === p.allowedSpeakerIds.length, "發言者名單不得重複"), /* @__PURE__ */ refine((p) => new Set((p.groups ?? []).map((g) => g.id)).size === (p.groups ?? []).length, "分組 id 不得重複"), /* @__PURE__ */ refine((p) => {
+})).check(/* @__PURE__ */ refine((p) => p.expiresAtServerMs > p.effectiveAtServerMs, "expiresAtServerMs 必須晚於 effectiveAtServerMs"), /* @__PURE__ */ refine((p) => !p.video || p.epoch !== void 0, "有鏡頭規則（video）時 epoch 必填"), /* @__PURE__ */ refine((p) => p.mode !== "turn" || p.allowedSpeakerIds.length === 1, "turn 模式必須剛好一位發言者"), /* @__PURE__ */ refine((p) => p.mode !== "open" && p.mode !== "host_only" || p.allowedSpeakerIds.length === 0, "open / host_only 模式不帶發言者名單"), /* @__PURE__ */ refine((p) => new Set(p.allowedSpeakerIds).size === p.allowedSpeakerIds.length, "發言者名單不得重複"), /* @__PURE__ */ refine((p) => new Set((p.groups ?? []).map((g) => g.id)).size === (p.groups ?? []).length, "分組 id 不得重複"), /* @__PURE__ */ refine((p) => {
 	const all = (p.groups ?? []).flatMap((g) => g.members);
 	return new Set(all).size === all.length;
 }, "一個人最多在一組"), /* @__PURE__ */ refine((p) => (p.groups ?? []).every((g) => {

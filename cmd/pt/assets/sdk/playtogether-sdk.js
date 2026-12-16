@@ -1596,8 +1596,9 @@ var hn = /* @__PURE__ */ W({
 		"allowlist",
 		"off"
 	]),
-	allowedPlayerIds: /* @__PURE__ */ q((/* @__PURE__ */ U(X)).check(/* @__PURE__ */ I(6)))
-})).check(/* @__PURE__ */ Y((e) => e.mode === "allowlist" || (e.allowedPlayerIds ?? []).length === 0, "open / speakers / off 模式不帶名單"), /* @__PURE__ */ Y((e) => new Set(e.allowedPlayerIds ?? []).size === (e.allowedPlayerIds ?? []).length, "鏡頭名單不得重複"));
+	allowedPlayerIds: /* @__PURE__ */ q((/* @__PURE__ */ U(X)).check(/* @__PURE__ */ I(6))),
+	focus: /* @__PURE__ */ q((/* @__PURE__ */ U(X)).check(/* @__PURE__ */ I(2)))
+})).check(/* @__PURE__ */ Y((e) => e.mode !== "off" || (e.focus ?? []).length === 0, "off 模式不能放大畫面（focus）"), /* @__PURE__ */ Y((e) => new Set(e.focus ?? []).size === (e.focus ?? []).length, "放大畫面（focus）不得重複"), /* @__PURE__ */ Y((e) => e.mode === "allowlist" || (e.allowedPlayerIds ?? []).length === 0, "open / speakers / off 模式不帶名單"), /* @__PURE__ */ Y((e) => new Set(e.allowedPlayerIds ?? []).size === (e.allowedPlayerIds ?? []).length, "鏡頭名單不得重複"));
 (/* @__PURE__ */ W({
 	roomId: X,
 	gameInstanceId: X,

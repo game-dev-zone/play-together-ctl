@@ -59,10 +59,17 @@ const (
 // VideoMaxCameras 是同一房間同時送畫面的上限；allowlist 名單最多這麼多人
 const VideoMaxCameras = 6
 
+// VideoMaxFocus 是鏡頭規則一次最多放大幾個人的畫面
+const VideoMaxFocus = 2
+
 // VoiceVideo 是發言規則裡的鏡頭規則。
 type VoiceVideo struct {
 	Mode             VideoMode `json:"mode"`
 	AllowedPlayerIDs []string  `json:"allowedPlayerIds,omitempty"`
+	// Focus 是規則生效期間要放大畫面的玩家（選填，最多 VideoMaxFocus 人，例如輪到發言的人）。
+	// 平台外殼把這些人的畫面放大在畫面上方中間；只放大本來就開著鏡頭的人，不會替玩家打開鏡頭。
+	// 名單會告訴房間裡所有人：不要用它透露隱藏身分。off 模式不能帶
+	Focus []string `json:"focus,omitempty"`
 }
 
 // VoiceGroup 是一個語音分組。ID 只能用小寫英文、數字、底線、連字號（英文開頭，最多 16 字）
@@ -175,6 +182,19 @@ func (p VoicePolicy) Validate() error {
 			}
 		default:
 			return fmt.Errorf("未知的鏡頭規則模式：%q", v.Mode)
+		}
+		if len(v.Focus) > 0 && v.Mode == VideoOff {
+			return errors.New("鏡頭規則 off 模式不能放大畫面（focus）")
+		}
+		if len(v.Focus) > VideoMaxFocus {
+			return fmt.Errorf("放大畫面（focus）最多 %d 人", VideoMaxFocus)
+		}
+		seenFocus := map[string]bool{}
+		for _, id := range v.Focus {
+			if id == "" || seenFocus[id] {
+				return errors.New("放大畫面（focus）不得為空字串或重複")
+			}
+			seenFocus[id] = true
 		}
 	}
 	return nil
