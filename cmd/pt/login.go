@@ -322,7 +322,41 @@ func submitWithCredential(base, buildID, revisionID string, replace bool, inRevi
 	default:
 		fmt.Println("已送審，等待玩聚平台審核。")
 	}
+	printAutoReview(out["autoReview"])
 	return true, nil
+}
+
+// printAutoReview 印出信任團隊的自動核准結果（只有團隊是信任團隊時平台才會回）。
+func printAutoReview(v any) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	if m["approved"] == true {
+		msg := "信任團隊：宣告和目前上線的版本相同，這個版本已自動核准。"
+		if rel, ok := m["release"].(map[string]any); ok {
+			switch rel["state"] {
+			case "released":
+				msg += "已上線。"
+			case "deploying":
+				msg += "伺服器部署中，完成後自動上線。"
+			case "failed":
+				msg += fmt.Sprintf("但發佈失敗：%v。請到開發者頁重試。", rel["error"])
+			default:
+				msg += "依送審時選的發佈方式上線（開發者頁可以查看）。"
+			}
+		}
+		fmt.Println(msg)
+		return
+	}
+	reasons, _ := m["reasons"].([]any)
+	parts := make([]string, 0, len(reasons))
+	for _, r := range reasons {
+		parts = append(parts, fmt.Sprint(r))
+	}
+	if len(parts) > 0 {
+		fmt.Println("信任團隊：這個版本要人工審核（" + strings.Join(parts, "；") + "）。")
+	}
 }
 
 // submitCredentials 是可以送審的授權：pt login 的送審授權，再來是 pt login -register 的（範圍也含送審）。
