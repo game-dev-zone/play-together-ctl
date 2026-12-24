@@ -200,10 +200,11 @@ func fromProxy(host string) bool {
 func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Origin")
+		w.Header().Add("Vary", "Access-Control-Request-Headers")
 		if o := r.Header.Get("Origin"); o != "" && originAllowed(s.cfg.AllowOrigins, o) {
 			w.Header().Set("Access-Control-Allow-Origin", o)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", allowHeaders(r.Header.Get("Access-Control-Request-Headers")))
 			w.Header().Set("Access-Control-Max-Age", "600")
 		}
 		if r.Method == http.MethodOptions {
@@ -212,6 +213,29 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// allowHeaders：遊戲前端自己加的標頭（例如 x-profile-key）也要放行，所以照瀏覽器預檢要求的標頭回覆。
+// 只收合法的標頭名稱（最多 20 個、每個 64 字元），一定包含 Content-Type。來源仍然只限 AllowOrigins，也不帶 Cookie。
+func allowHeaders(requested string) string {
+	out := []string{"Content-Type"}
+	for _, h := range strings.Split(requested, ",") {
+		h = strings.TrimSpace(h)
+		if h == "" || len(h) > 64 || len(out) > 20 || strings.EqualFold(h, "content-type") || !headerToken(h) {
+			continue
+		}
+		out = append(out, h)
+	}
+	return strings.Join(out, ", ")
+}
+
+func headerToken(s string) bool {
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("!#$%&'*+-.^_`|~", c)) {
+			return false
+		}
+	}
+	return true
 }
 
 // originAllowed 支援完全相同的來源，以及 https://*.games.example.com 這種萬用字元（每個版本的網址都不同）。

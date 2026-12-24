@@ -2040,6 +2040,16 @@ function platformFromEnv() {
 		})
 	});
 }
+function allowHeaders(requested) {
+	const out = ["Content-Type"];
+	const raw = Array.isArray(requested) ? requested.join(",") : requested ?? "";
+	for (const part of raw.split(",")) {
+		const h = part.trim();
+		if (!h || h.length > 64 || out.length > 20 || h.toLowerCase() === "content-type" || !/^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(h)) continue;
+		out.push(h);
+	}
+	return out.join(", ");
+}
 function originAllowed(allowed, origin) {
 	return allowed.some((raw) => {
 		const a = raw.trim();
@@ -2612,11 +2622,11 @@ function createGameServer(opts) {
 		const path = (req.url || "/").split("?")[0];
 		const api = path === "/join" || path === "/action" || path === "/healthz" || path === "/readyz";
 		const origin = req.headers.origin;
-		res.setHeader("Vary", "Origin");
+		res.setHeader("Vary", "Origin, Access-Control-Request-Headers");
 		if (origin && originAllowed(allowed, origin)) {
 			res.setHeader("Access-Control-Allow-Origin", origin);
 			res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-			res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+			res.setHeader("Access-Control-Allow-Headers", allowHeaders(req.headers["access-control-request-headers"]));
 			res.setHeader("Access-Control-Max-Age", "600");
 		}
 		if (req.method === "OPTIONS") {
