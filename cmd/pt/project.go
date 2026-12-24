@@ -89,6 +89,9 @@ type project struct {
 	// 平台外殼樣式（v0.29 起；shell.go）：浮動按鈕與選單的配色，跟著版本送審
 	Shell *shellConfig `json:"shell,omitempty"`
 
+	// 大型素材（v0.44 起；large.go）：和程式分開上傳，沒有變更的不用重傳
+	Assets *assetsConfig `json:"assets,omitempty"`
+
 	dir string // playtogether.json 所在的資料夾
 	raw []byte // playtogether.json 的原始內容（檢查重複鍵、拼錯的宣告鍵）
 }
@@ -927,6 +930,7 @@ func cmdDev(args []string) error {
 		}
 		defer cleanup()
 		fp := newFakePlatform(pub)
+		fp.assetDir = p.assetDir()
 		fp.shell = devShell(p)
 		fp.projectSDK = projectSDKVersion(p)
 		fp.speechFrom = speechSource(p)
@@ -1113,7 +1117,10 @@ func checkProject(p *project, webDir string) []finding {
 	// 玩聚代管的遊戲伺服器（serverbundle.go）
 	checkServerHosting(p, add)
 
-	var total int64
+	assetDir := p.assetDir()
+	checkAssets(p, webDir, add)
+
+	var total int64 // 首次載入的估計：不含大型素材（需要時才載入）
 	files := 0
 	_ = filepath.WalkDir(webDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -1121,10 +1128,10 @@ func checkProject(p *project, webDir string) []finding {
 		}
 		files++
 		info, err := d.Info()
-		if err == nil {
+		rel, _ := filepath.Rel(webDir, p)
+		if err == nil && !(assetDir != "" && strings.HasPrefix(filepath.ToSlash(rel), assetDir+"/")) {
 			total += info.Size()
 		}
-		rel, _ := filepath.Rel(webDir, p)
 		base := strings.ToLower(d.Name())
 		if strings.HasSuffix(base, ".key") || strings.HasSuffix(base, ".pem") || base == ".env" || strings.HasPrefix(base, ".env.") {
 			add(levelHard, "上傳資料夾裡有私鑰或密鑰檔案：%s（不能上傳）", rel)
@@ -1172,7 +1179,7 @@ func checkProject(p *project, webDir string) []finding {
 		add(levelBuild, "%s 是空的", webDir)
 	}
 	if total > 50<<20 {
-		add(levelWarn, "檔案總共 %.0f MB，超過建議的 50 MB，手機首次載入會很慢", float64(total)/(1<<20))
+		add(levelWarn, "檔案總共 %.0f MB，超過建議的 50 MB，手機首次載入會很慢（依場景需要才載入的大型素材，放進 playtogether.json 的 assets，不算在內）", float64(total)/(1<<20))
 	}
 
 	if p == nil {
@@ -1250,7 +1257,7 @@ func cmdCheck(args []string) error {
 		}
 		webDir = p.path(p.Web)
 	}
-	fs2 := checkProject(p, webDir)
+	fs2 := append(checkProject(p, webDir), checkCapacity(p, webDir, *local)...)
 	if *local {
 		for i, f := range fs2 {
 			if f.level == levelBuild && strings.Contains(f.msg, "還沒填") {

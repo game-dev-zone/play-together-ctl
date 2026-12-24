@@ -15,7 +15,6 @@
 package main
 
 import (
-	"archive/zip"
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -27,13 +26,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
+	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -81,6 +80,10 @@ func main() {
 		err = keygen(os.Args[2:])
 	case "upload":
 		err = upload(os.Args[2:])
+	case "limits":
+		err = cmdLimits(os.Args[2:])
+	case "assets":
+		err = cmdAssets(os.Args[2:])
 	case "cdn":
 		err = cmdCDN(os.Args[2:])
 	case "content":
@@ -174,6 +177,10 @@ func usage() {
   pt keygen -purpose upload|server [-out 檔案]   產生金鑰；在專案裡預設寫到 keys/<用途>.key
   pt upload -version <版本> [-notes …]          上傳版本與上架資料（store/）；在專案裡其他設定（含畫面方向、CDN 申報、宣告）從 playtogether.json 讀
          [-no-listing] [-listing-only]          只上傳版本／只上傳上架資料
+  pt limits                                     這款遊戲的容量上限、團隊已使用的儲存空間、本月流量
+  pt assets upload|sync|status|list|versions|delete
+                                                大型素材（playtogether.json 的 assets）：依內容雜湊上傳，沒有變更的不用重傳；
+                                                pt upload 會自動上傳素材。上傳中斷時重新執行同一個指令會接著傳
   pt status                                     版本與上架資料的審核狀態、退件原因、正式分級
   pt submit [-version 版本] [-replace]           送審已經上傳的草稿版本（與草稿上架資料），不重新上傳；-replace 撤回目前審核中的版本改送這個
   pt withdraw                                   撤回審核中的版本（一起送審的上架資料回到草稿），改好再送
@@ -356,12 +363,34 @@ func upload(args []string) error {
 		}
 	}
 
-	data, count, err := zipDir(dir)
+	c := client{base: base, keyID: kid, priv: priv}
+	// 打包前先問平台這款遊戲的實際上限：超過時列出是哪些檔案，不用等打包、上傳完才知道
+	limits, err := fetchLimits(c)
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(data)
-	fmt.Printf("已打包 %d 個檔案（%.1f MB）\n", count, float64(len(data))/(1<<20))
+	files, err := scanWeb(dir, p.assetDir(), func(p string) { fmt.Println("略過隱藏檔：", p) })
+	if err != nil {
+		return err
+	}
+	if limits == nil && p.assetDir() != "" {
+		return errors.New("這個平台還不支援大型素材（playtogether.json 的 assets）")
+	}
+	if probs := checkSizes(files, limits); len(probs) > 0 {
+		return errors.New("超出平台限制，還沒有打包或上傳：\n  ・" + strings.Join(probs, "\n  ・"))
+	}
+	maxZip := generalLimits.MaxZipBytes
+	if limits != nil {
+		maxZip = limits.Limits.MaxZipBytes
+	}
+	program, assetBytes := sumFiles(files)
+	if program > segmentedBytes {
+		est := estimateZip(files)
+		fmt.Printf("預估壓縮後約 %s（上限 %s）\n", size(est), size(maxZip))
+		if est > maxZip+maxZip/5 { // 估計有誤差：明顯超過才停止
+			return fmt.Errorf("預估壓縮後會超過 ZIP 上限 %s：把大型素材移到 playtogether.json 的 assets（不放進 ZIP），或聯絡玩聚調整上限", size(maxZip))
+		}
+	}
 
 	// 玩聚代管的遊戲伺服器：建置、打包，和畫面一起登記在同一個版本
 	var serverZip []byte
@@ -371,14 +400,13 @@ func upload(args []string) error {
 		}
 	}
 
-	c := client{base: base, keyID: kid, priv: priv}
 	var created struct {
 		BuildID          string `json:"buildId"`
 		UploadPath       string `json:"uploadPath"`
 		ServerUploadPath string `json:"serverUploadPath"`
 	}
 	reg := map[string]any{
-		"version": *version, "sha256": hex.EncodeToString(sum[:]), "size": len(data), "notes": *notes, "connectOrigins": origins,
+		"version": *version, "sha256": strings.Repeat("0", 64), "size": 1, "notes": *notes, "connectOrigins": origins,
 	}
 	if *orientation != "" {
 		reg["orientation"] = *orientation
@@ -402,13 +430,68 @@ func upload(args []string) error {
 		ss := sha256.Sum256(serverZip)
 		reg["server"] = map[string]any{"sha256": hex.EncodeToString(ss[:]), "size": len(serverZip)}
 	}
+	// 大型遊戲：花時間打包、上傳之前，先請平台檢查版本號、宣告、連線申報（不建立版本）
+	big := limits != nil && (program > segmentedBytes || assetBytes > 0)
+	if big {
+		dry := maps.Clone(reg)
+		dry["dryRun"] = true
+		if err := c.signed("POST", "/v1/dev/builds", dry, nil); err != nil {
+			return err
+		}
+	}
+	pack := startProgress("打包", program)
+	zipPath, zipSum, zipSize, count, err := zipFiles(files, pack)
+	pack.finish()
+	if err != nil {
+		return err
+	}
+	defer os.Remove(zipPath)
+	fmt.Printf("已打包 %d 個檔案（%.1f MB）\n", count, float64(zipSize)/(1<<20))
+	if zipSize > maxZip {
+		return fmt.Errorf("壓縮後 %s，超過 ZIP 上限 %s：把大型素材移到 playtogether.json 的 assets（不放進 ZIP），或聯絡玩聚調整上限", size(zipSize), size(maxZip))
+	}
+	reg["sha256"], reg["size"] = zipSum, zipSize
+	segmented := limits != nil && (zipSize > segmentedBytes || assetBytes > 0)
+	if segmented {
+		if assetBytes > 0 {
+			objs, err := hashAssets(files)
+			if err != nil {
+				return err
+			}
+			manifest, err := assetManifest(files, objs)
+			if err != nil {
+				return err
+			}
+			if err := c.pushObjects("素材", objs); err != nil {
+				return err
+			}
+			if err := c.pushObjects("素材清單", []localObject{manifest}); err != nil {
+				return err
+			}
+			reg["assets"] = map[string]any{"manifestSha256": manifest.SHA256, "dir": p.assetDir()}
+		}
+		if err := c.pushObjects("遊戲", []localObject{{Kind: "zip", SHA256: zipSum, Size: zipSize, path: zipPath}}); err != nil {
+			return err
+		}
+		reg["segmented"] = true
+	}
 	if err := c.signed("POST", "/v1/dev/builds", reg, &created); err != nil {
 		return err
 	}
-	req, _ := http.NewRequest(http.MethodPut, base+created.UploadPath, bytes.NewReader(data))
-	req.Header.Set("Content-Type", "application/zip")
-	if err := doJSON(req, nil); err != nil {
-		return fmt.Errorf("上傳失敗：%w", err)
+	if !segmented {
+		f, err := os.Open(zipPath)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		req, _ := http.NewRequest(http.MethodPut, base+created.UploadPath, f)
+		req.ContentLength = zipSize
+		req.Header.Set("Content-Type", "application/zip")
+		if err := doJSON(req, nil); err != nil {
+			return fmt.Errorf("上傳失敗：%w", err)
+		}
+	} else if !flagSet(fs, "wait") {
+		*wait = 45 * time.Minute // 幾 GB 的遊戲，平台解包與檢查要好幾分鐘
 	}
 	if serverZip != nil {
 		if created.ServerUploadPath == "" {
@@ -440,8 +523,9 @@ func upload(args []string) error {
 			ArtifactStatus string `json:"artifactStatus"`
 			EntryURL       string `json:"entryUrl"`
 			CheckReport    struct {
-				Problems  []string `json:"problems"`
-				FileCount int      `json:"fileCount"`
+				Problems   []string `json:"problems"`
+				FileCount  int      `json:"fileCount"`
+				AssetCount int      `json:"assetCount"`
 			} `json:"checkReport"`
 			ServerArtifactStatus string `json:"serverArtifactStatus"`
 			ServerCheckReport    struct {
@@ -467,7 +551,7 @@ func upload(args []string) error {
 		}
 		switch b.ArtifactStatus {
 		case "ready":
-			fmt.Printf("\n檢查通過（%d 個檔案）。版本網址：%s\n", b.CheckReport.FileCount, b.EntryURL)
+			fmt.Printf("\n檢查通過（%d 個檔案）。版本網址：%s\n", b.CheckReport.FileCount+b.CheckReport.AssetCount, b.EntryURL)
 			if !*noSubmit {
 				logged, err := submitWithCredential(base, created.BuildID, revID, *replace, inReviewBuild(c))
 				if err != nil {
@@ -511,75 +595,36 @@ func readKey(path string) (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-// zipDir 打包資料夾的內容（不含資料夾本身）：檔案依路徑排序、固定時間戳記；
-// 隱藏檔（.DS_Store 等）略過；遇到符號連結直接停止（平台不接受）。
-func zipDir(dir string) ([]byte, int, error) {
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return nil, 0, fmt.Errorf("%s 不是資料夾", dir)
-	}
-	var paths []string
-	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if p != dir && strings.HasPrefix(d.Name(), ".") {
-			fmt.Println("略過隱藏檔：", p)
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%s 是符號連結，平台不接受；請改成實際檔案", p)
-		}
-		if d.Type().IsRegular() {
-			paths = append(paths, p)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	sort.Strings(paths)
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for _, p := range paths {
-		rel, _ := filepath.Rel(dir, p)
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: filepath.ToSlash(rel), Method: zip.Deflate, Modified: stamp})
-		if err != nil {
-			return nil, 0, err
-		}
-		f, err := os.Open(p)
-		if err != nil {
-			return nil, 0, err
-		}
-		_, err = io.Copy(w, f)
-		f.Close()
-		if err != nil {
-			return nil, 0, err
-		}
-	}
-	if err := zw.Close(); err != nil {
-		return nil, 0, err
-	}
-	return buf.Bytes(), len(paths), nil
-}
-
 type client struct {
 	base  string
 	keyID string
 	priv  ed25519.PrivateKey
 }
 
+// segmentedBytes：ZIP 超過這個大小時改用分段上傳（經過 Cloudflare 時單次請求上限 100 MB）。
+const segmentedBytes = 64 << 20
+
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
 func (c client) signed(method, path string, body, out any) error {
+	return c.signedQuery(method, path, nil, body, out)
+}
+
+func (c client) signedQuery(method, path string, query url.Values, body, out any) error {
 	var raw []byte
 	if body != nil {
 		raw, _ = json.Marshal(body)
 	}
-	req, _ := http.NewRequest(method, c.base+path, bytes.NewReader(raw))
-	for k, v := range playtogether.SignRequest(playtogether.SignableRequest{Method: method, Path: path, Body: raw},
+	target := c.base + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	req, _ := http.NewRequest(method, target, bytes.NewReader(raw))
+	for k, v := range playtogether.SignRequest(playtogether.SignableRequest{Method: method, Path: path, Query: query, Body: raw},
 		c.keyID, c.priv, time.Now().UnixMilli(), playtogether.NewNonce()) {
 		req.Header[k] = v
 	}
@@ -590,35 +635,49 @@ func (c client) signed(method, path string, body, out any) error {
 }
 
 var errorText = map[string]string{
-	"unknown_key":        "金鑰無效（金鑰 ID 錯誤、已撤銷、不是上傳金鑰，或遊戲已停用）",
-	"bad_signature":      "簽章錯誤（私鑰和登記的公鑰不符）",
-	"clock_skew":         "電腦時間和伺服器差太多，請校正時間",
-	"bad_version":        "版本號格式必須是 主.次.修訂，例如 1.2.0",
-	"version_exists":     "這個版本號已經用過，請換一個",
-	"bad_size":           "檔案太大（上限 200MB）",
-	"bad_connect_origin": "外部連線必須是 https:// 或 wss:// 加網域，不含路徑",
-	"rate_limited":       "上傳太頻繁，請稍後再試",
-	"upload_quota":       "你的團隊 24 小時內上傳的上架圖片已達上限（200 張；沒有變更的圖片不算），請明天再試",
-	"hosting_disabled":   "平台沒有開啟託管上架",
-	"sha256_mismatch":    "上傳過程中檔案損毀，請重新上傳",
-	"size_mismatch":      "上傳過程中檔案大小不符，請重新上傳",
-	"bad_cdn_asset":      "playtogether.json 的 cdn 格式不對（只接受 jsDelivr、cdnjs 精確版本的 .js／.mjs／.css 完整網址加 SRI；用 pt cdn add 加入）",
-	"cdn_check_failed":   "平台下載 CDN 檔案驗證失敗（重新導向、沒有允許跨來源，或內容和 SRI 不符）",
-	"policy_hard_rule":   "playtogether.json 的宣告違反玩聚平台硬性規則，平台不收這個版本（執行 pt check 看原因）",
-	"bad_declaration":    "playtogether.json 的宣告格式不對（執行 pt check 看原因）",
-	"bad_name":           "store/listing.json 的 name：繁中與英文都必填，最多 30 字",
-	"bad_summary":        "store/listing.json 的 summary：繁中最多 60 字、英文最多 80 字，都必填",
-	"bad_description":    "store/listing.json 的 description：繁中與英文都必填，最多 4000 字",
-	"bad_tags":           "store/listing.json 的 tags 有不認得的代碼",
-	"bad_players":        "store/listing.json 的 players 不合法",
-	"missing_images":     "store/ 要有圖示與至少一張截圖",
-	"bad_images":         "store/ 的圖片數量或位置不對（截圖最多 10 張）",
-	"too_many_drafts":    "還沒送審的上架資料草稿太多：請先送審，或請玩聚清除",
-	"bad_image":          "圖片只接受 PNG 或 JPEG",
-	"bad_image_size":     "圖片太大或太小",
-	"bad_image_aspect":   "圖片比例和需要的差太多，平台不能自動裁切：請換一張",
-	"busy":               "平台忙碌中，請重新執行 pt upload",
+	"unknown_key":         "金鑰無效（金鑰 ID 錯誤、已撤銷、不是上傳金鑰，或遊戲已停用）",
+	"bad_signature":       "簽章錯誤（私鑰和登記的公鑰不符）",
+	"clock_skew":          "電腦時間和伺服器差太多，請校正時間",
+	"bad_version":         "版本號格式必須是 主.次.修訂，例如 1.2.0",
+	"version_exists":      "這個版本號已經用過，請換一個",
+	"bad_size":            "檔案太大，超過這款遊戲的上限（pt limits 查看）",
+	"bad_assets":          "playtogether.json 的 assets 設定不對（執行 pt check 看原因）",
+	"storage_quota":       "團隊的儲存空間不足（pt limits 查看；pt assets delete -unused 清除沒有使用的素材，或聯絡玩聚調整配額）",
+	"storage_full":        "平台的磁碟空間暫時不足，請聯絡玩聚",
+	"object_not_uploaded": "檔案還沒有上傳完成，請重新執行同一個指令",
+	"upload_not_found":    "上傳憑證已過期或失效，請重新執行同一個指令（已經傳完的部分不用重傳）",
+	"upload_interrupted":  "傳輸中斷",
+	"bad_connect_origin":  "外部連線必須是 https:// 或 wss:// 加網域，不含路徑",
+	"rate_limited":        "上傳太頻繁，請稍後再試",
+	"upload_quota":        "你的團隊 24 小時內上傳的上架圖片已達上限（200 張；沒有變更的圖片不算），請明天再試",
+	"hosting_disabled":    "平台沒有開啟託管上架",
+	"sha256_mismatch":     "上傳過程中檔案損毀，請重新上傳",
+	"size_mismatch":       "上傳過程中檔案大小不符，請重新上傳",
+	"bad_cdn_asset":       "playtogether.json 的 cdn 格式不對（只接受 jsDelivr、cdnjs 精確版本的 .js／.mjs／.css 完整網址加 SRI；用 pt cdn add 加入）",
+	"cdn_check_failed":    "平台下載 CDN 檔案驗證失敗（重新導向、沒有允許跨來源，或內容和 SRI 不符）",
+	"policy_hard_rule":    "playtogether.json 的宣告違反玩聚平台硬性規則，平台不收這個版本（執行 pt check 看原因）",
+	"bad_declaration":     "playtogether.json 的宣告格式不對（執行 pt check 看原因）",
+	"bad_name":            "store/listing.json 的 name：繁中與英文都必填，最多 30 字",
+	"bad_summary":         "store/listing.json 的 summary：繁中最多 60 字、英文最多 80 字，都必填",
+	"bad_description":     "store/listing.json 的 description：繁中與英文都必填，最多 4000 字",
+	"bad_tags":            "store/listing.json 的 tags 有不認得的代碼",
+	"bad_players":         "store/listing.json 的 players 不合法",
+	"missing_images":      "store/ 要有圖示與至少一張截圖",
+	"bad_images":          "store/ 的圖片數量或位置不對（截圖最多 10 張）",
+	"too_many_drafts":     "還沒送審的上架資料草稿太多：請先送審，或請玩聚清除",
+	"bad_image":           "圖片只接受 PNG 或 JPEG",
+	"bad_image_size":      "圖片太大或太小",
+	"bad_image_aspect":    "圖片比例和需要的差太多，平台不能自動裁切：請換一張",
+	"busy":                "平台忙碌中，請重新執行 pt upload",
 }
+
+// apiError 是平台回的錯誤；status 與 code 給程式判斷要不要重試。
+type apiError struct {
+	status    int
+	code, msg string
+}
+
+func (e *apiError) Error() string { return e.msg }
 
 func doJSON(req *http.Request, out any) error {
 	res, err := (&http.Client{Timeout: 10 * time.Minute}).Do(req)
@@ -634,13 +693,16 @@ func doJSON(req *http.Request, out any) error {
 			Detail string `json:"detail"`
 		}
 		_ = json.Unmarshal(body, &e)
+		ae := &apiError{status: res.StatusCode, code: e.Error}
 		if t, ok := errorText[e.Error]; ok {
 			if e.URL != "" {
 				t += "：" + e.URL + "（" + e.Detail + "）"
 			}
-			return errors.New(t)
+			ae.msg = t
+		} else {
+			ae.msg = fmt.Sprintf("平台回應 %d %s", res.StatusCode, e.Error)
 		}
-		return fmt.Errorf("平台回應 %d %s", res.StatusCode, e.Error)
+		return ae
 	}
 	if out != nil {
 		return json.Unmarshal(body, out)

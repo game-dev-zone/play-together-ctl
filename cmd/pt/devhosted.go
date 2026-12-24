@@ -87,6 +87,7 @@ func devHosted(p *project, addr string, players int, smoke, mock bool) error {
 		defer cleanup()
 		fp := newFakePlatform(pub)
 		fp.serverURL = serverURL
+		fp.assetDir = p.assetDir()
 		fp.shell = devShell(p)
 		fp.projectSDK = projectSDKVersion(p)
 		fp.speechFrom = speechSource(p)

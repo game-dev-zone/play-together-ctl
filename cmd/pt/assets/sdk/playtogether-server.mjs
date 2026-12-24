@@ -1769,6 +1769,7 @@ function refine(fn, _params = {}) {
 var id = (/* @__PURE__ */ string()).check(/* @__PURE__ */ _minLength(1), /* @__PURE__ */ _maxLength(128));
 var shortText = (/* @__PURE__ */ string()).check(/* @__PURE__ */ _maxLength(64));
 (/* @__PURE__ */ string()).check(/* @__PURE__ */ _maxLength(256), /* @__PURE__ */ _regex(/^https?:\/\/d-[a-z0-9]{16}\.[a-z0-9.-]+(:[0-9]{1,5})?$/));
+(/* @__PURE__ */ string()).check(/* @__PURE__ */ _maxLength(512), /* @__PURE__ */ _regex(/^https?:\/\/b[a-z0-9]{20}\.[a-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9_][A-Za-z0-9_.-]*)+\/$/));
 (/* @__PURE__ */ string()).check(/* @__PURE__ */ _regex(/^pur_[A-Za-z0-9_-]{22}$/));
 (/* @__PURE__ */ string()).check(/* @__PURE__ */ _regex(/^pool_[A-Za-z0-9_-]{22}$/));
 var range = (min, max) => (/* @__PURE__ */ number()).check(/* @__PURE__ */ _gte(min), /* @__PURE__ */ _lte(max));

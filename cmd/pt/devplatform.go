@@ -270,6 +270,7 @@ func devPlatformOnly(p *project, site, addr string, players int, serverURL strin
 	defer cleanup()
 	fp := newFakePlatform(pub)
 	fp.serverURL = serverURL
+	fp.assetDir = p.assetDir()
 	fp.shell = devShell(p)
 	fp.projectSDK = projectSDKVersion(p)
 	fp.speechFrom = speechSource(p)

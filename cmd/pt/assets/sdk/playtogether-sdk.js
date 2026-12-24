@@ -1389,15 +1389,15 @@ var Vt = /*@__PURE__*/ w("ZodMiniCustom", (e, t) => {
 function Y(e, t = {}) {
 	return /* @__PURE__ */ xt(Vt, e, t);
 }
-var X = (/* @__PURE__ */ B()).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(128)), Ht = (/* @__PURE__ */ B()).check(/* @__PURE__ */ I(64)), Ut = (/* @__PURE__ */ B()).check(/* @__PURE__ */ I(256), /* @__PURE__ */ R(/^https?:\/\/d-[a-z0-9]{16}\.[a-z0-9.-]+(:[0-9]{1,5})?$/)), Wt = (/* @__PURE__ */ B()).check(/* @__PURE__ */ R(/^pur_[A-Za-z0-9_-]{22}$/)), Gt = (/* @__PURE__ */ B()).check(/* @__PURE__ */ R(/^pool_[A-Za-z0-9_-]{22}$/)), Z = (e, t) => (/* @__PURE__ */ wt()).check(/* @__PURE__ */ P(e), /* @__PURE__ */ N(t)), Kt = /* @__PURE__ */ W({
+var X = (/* @__PURE__ */ B()).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(128)), Ht = (/* @__PURE__ */ B()).check(/* @__PURE__ */ I(64)), Ut = (/* @__PURE__ */ B()).check(/* @__PURE__ */ I(256), /* @__PURE__ */ R(/^https?:\/\/d-[a-z0-9]{16}\.[a-z0-9.-]+(:[0-9]{1,5})?$/)), Wt = (/* @__PURE__ */ B()).check(/* @__PURE__ */ I(512), /* @__PURE__ */ R(/^https?:\/\/b[a-z0-9]{20}\.[a-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9_][A-Za-z0-9_.-]*)+\/$/)), Gt = (/* @__PURE__ */ B()).check(/* @__PURE__ */ R(/^pur_[A-Za-z0-9_-]{22}$/)), Kt = (/* @__PURE__ */ B()).check(/* @__PURE__ */ R(/^pool_[A-Za-z0-9_-]{22}$/)), Z = (e, t) => (/* @__PURE__ */ wt()).check(/* @__PURE__ */ P(e), /* @__PURE__ */ N(t)), qt = /* @__PURE__ */ W({
 	id: X,
 	name: Ht
-}), qt = /* @__PURE__ */ G([
+}), Jt = /* @__PURE__ */ G([
 	"open",
 	"host_only",
 	"turn",
 	"allowlist"
-]), Jt = /* @__PURE__ */ G(["ptt", "hands_free"]), Yt = /* @__PURE__ */ G(["self"]), Xt = /* @__PURE__ */ G([
+]), Yt = /* @__PURE__ */ G(["ptt", "hands_free"]), Xt = /* @__PURE__ */ G(["self"]), Zt = /* @__PURE__ */ G([
 	"game",
 	"user",
 	"denied",
@@ -1408,7 +1408,7 @@ var X = (/* @__PURE__ */ B()).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(128)
 	"timeout",
 	"busy",
 	"closed"
-]), Zt = Jt, Qt = /* @__PURE__ */ G(["self", "room"]), $t = /* @__PURE__ */ G(["zh-TW"]), en = Xt, tn = 5e3, nn = /^[a-z][a-z0-9_]{0,15}$/, rn = (/* @__PURE__ */ B()).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(60), /* @__PURE__ */ R(/^[^\u0000-\u001f\u007f]+$/)), an = /* @__PURE__ */ Mt([/* @__PURE__ */ W({
+]), Qt = Yt, $t = /* @__PURE__ */ G(["self", "room"]), en = /* @__PURE__ */ G(["zh-TW"]), tn = Zt, nn = 5e3, rn = /^[a-z][a-z0-9_]{0,15}$/, an = (/* @__PURE__ */ B()).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(60), /* @__PURE__ */ R(/^[^\u0000-\u001f\u007f]+$/)), on = /* @__PURE__ */ Mt([/* @__PURE__ */ W({
 	type: /* @__PURE__ */ K("integer"),
 	min: V().check(/* @__PURE__ */ P(0), /* @__PURE__ */ N(9999)),
 	max: V().check(/* @__PURE__ */ P(0), /* @__PURE__ */ N(9999))
@@ -1416,16 +1416,16 @@ var X = (/* @__PURE__ */ B()).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(128)
 	type: /* @__PURE__ */ K("enum"),
 	values: (/* @__PURE__ */ U((/* @__PURE__ */ B()).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(20), /* @__PURE__ */ R(/^[^\s{}\u0000-\u001f\u007f]+$/)))).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(200))
 })]);
-function on(e) {
+function sn(e) {
 	return [...e.matchAll(/\{([^{}]*)\}/g)].map((e) => e[1] ?? "");
 }
-function sn(e) {
+function cn(e) {
 	let t = 0;
 	for (let n of e.phrases) {
 		let r = 1;
-		for (let t of new Set(on(n))) {
+		for (let t of new Set(sn(n))) {
 			let n = e.slots?.[t];
-			if (!n || !nn.test(t)) return -1;
+			if (!n || !rn.test(t)) return -1;
 			let i = n.type === "integer" ? n.max - n.min + 1 : n.values.length;
 			if (i < 1) return -1;
 			if (r *= i, r > 5e3) return 5001;
@@ -1435,21 +1435,21 @@ function sn(e) {
 	}
 	return t;
 }
-var cn = (/* @__PURE__ */ W({
-	phrases: (/* @__PURE__ */ U(rn)).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(50)),
-	slots: /* @__PURE__ */ q(/* @__PURE__ */ Pt((/* @__PURE__ */ B()).check(/* @__PURE__ */ R(nn)), an)),
+var ln = (/* @__PURE__ */ W({
+	phrases: (/* @__PURE__ */ U(an)).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(50)),
+	slots: /* @__PURE__ */ q(/* @__PURE__ */ Pt((/* @__PURE__ */ B()).check(/* @__PURE__ */ R(rn)), on)),
 	strict: /* @__PURE__ */ H()
 })).check(/* @__PURE__ */ Y((e) => Object.keys(e.slots ?? {}).length <= 8, "欄位最多 8 個"), /* @__PURE__ */ Y((e) => new Set(e.phrases).size === e.phrases.length, "句型不得重複"), /* @__PURE__ */ Y((e) => {
-	let t = sn(e);
+	let t = cn(e);
 	return t >= 1 && t <= 5e3;
-}, `句型用到的欄位要有定義，展開後最多 ${tn} 句`));
+}, `句型用到的欄位要有定義，展開後最多 ${nn} 句`));
 (/* @__PURE__ */ B()).check(/* @__PURE__ */ I(32)), Z(0, 1), V().check(/* @__PURE__ */ P(0), /* @__PURE__ */ N(1e3)), Z(0, 86400);
-var ln = /* @__PURE__ */ W({
+var un = /* @__PURE__ */ W({
 	top: Z(0, 1e4),
 	right: Z(0, 1e4),
 	bottom: Z(0, 1e4),
 	left: Z(0, 1e4)
-}), un = {
+}), dn = {
 	"sdk.init": /* @__PURE__ */ W({
 		protocolVersion: /* @__PURE__ */ K(1),
 		launchCode: (/* @__PURE__ */ B()).check(/* @__PURE__ */ L(16), /* @__PURE__ */ I(256)),
@@ -1458,19 +1458,20 @@ var ln = /* @__PURE__ */ W({
 			locale: (/* @__PURE__ */ B()).check(/* @__PURE__ */ I(16))
 		}),
 		room: /* @__PURE__ */ W({ id: X }),
-		server: /* @__PURE__ */ q(/* @__PURE__ */ W({ url: Ut }))
+		server: /* @__PURE__ */ q(/* @__PURE__ */ W({ url: Ut })),
+		assets: /* @__PURE__ */ q(/* @__PURE__ */ W({ baseUrl: Wt }))
 	}),
 	"app.pause": /* @__PURE__ */ W({}),
 	"app.resume": /* @__PURE__ */ W({}),
 	"app.close": /* @__PURE__ */ W({}),
 	"audio.mute": /* @__PURE__ */ W({ muted: /* @__PURE__ */ H() }),
-	"room.members": /* @__PURE__ */ W({ members: (/* @__PURE__ */ U(Kt)).check(/* @__PURE__ */ I(64)) }),
-	"ui.insets": ln,
+	"room.members": /* @__PURE__ */ W({ members: (/* @__PURE__ */ U(qt)).check(/* @__PURE__ */ I(64)) }),
+	"ui.insets": un,
 	"voice.state": /* @__PURE__ */ W({
 		connected: /* @__PURE__ */ H(),
 		canSpeak: /* @__PURE__ */ H(),
 		micOn: /* @__PURE__ */ q(/* @__PURE__ */ H()),
-		mode: qt,
+		mode: Jt,
 		group: /* @__PURE__ */ q(/* @__PURE__ */ J((/* @__PURE__ */ B()).check(/* @__PURE__ */ R(/^[a-z][a-z0-9_-]{0,15}$/)))),
 		listening: /* @__PURE__ */ q((/* @__PURE__ */ U((/* @__PURE__ */ B()).check(/* @__PURE__ */ R(/^[a-z][a-z0-9_-]{0,15}$/)))).check(/* @__PURE__ */ I(3)))
 	}),
@@ -1479,7 +1480,7 @@ var ln = /* @__PURE__ */ W({
 		level: Z(0, 1)
 	}),
 	"purchase.result": /* @__PURE__ */ W({
-		purchaseId: Wt,
+		purchaseId: Gt,
 		status: /* @__PURE__ */ G([
 			"completed",
 			"cancelled",
@@ -1487,7 +1488,7 @@ var ln = /* @__PURE__ */ W({
 		])
 	}),
 	"pool.result": /* @__PURE__ */ W({
-		poolId: Gt,
+		poolId: Kt,
 		status: /* @__PURE__ */ G([
 			"staked",
 			"declined",
@@ -1496,7 +1497,7 @@ var ln = /* @__PURE__ */ W({
 	}),
 	"pitch.state": /* @__PURE__ */ W({
 		state: /* @__PURE__ */ G(["started", "stopped"]),
-		reason: /* @__PURE__ */ q(Xt)
+		reason: /* @__PURE__ */ q(Zt)
 	}),
 	"pitch.expiring": /* @__PURE__ */ W({
 		expiresAtServerMs: Z(0, 0x5af3107a4000),
@@ -1520,7 +1521,7 @@ var ln = /* @__PURE__ */ W({
 	}),
 	"speech.state": /* @__PURE__ */ W({
 		state: /* @__PURE__ */ G(["started", "stopped"]),
-		reason: /* @__PURE__ */ q(en)
+		reason: /* @__PURE__ */ q(tn)
 	}),
 	"voice.speech": /* @__PURE__ */ W({
 		playerId: X,
@@ -1531,11 +1532,11 @@ var ln = /* @__PURE__ */ W({
 		alternatives: (/* @__PURE__ */ U(/* @__PURE__ */ W({
 			text: (/* @__PURE__ */ B()).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(100)),
 			confidence: /* @__PURE__ */ J(Z(0, 1)),
-			phrase: /* @__PURE__ */ q(rn),
-			slots: /* @__PURE__ */ q(/* @__PURE__ */ Pt((/* @__PURE__ */ B()).check(/* @__PURE__ */ R(nn)), /* @__PURE__ */ Mt([V(), (/* @__PURE__ */ B()).check(/* @__PURE__ */ I(20))])))
+			phrase: /* @__PURE__ */ q(an),
+			slots: /* @__PURE__ */ q(/* @__PURE__ */ Pt((/* @__PURE__ */ B()).check(/* @__PURE__ */ R(rn)), /* @__PURE__ */ Mt([V(), (/* @__PURE__ */ B()).check(/* @__PURE__ */ I(20))])))
 		}))).check(/* @__PURE__ */ I(5))
 	})
-}, dn = /* @__PURE__ */ W({
+}, fn = /* @__PURE__ */ W({
 	pt: /* @__PURE__ */ K("playtogether"),
 	v: /* @__PURE__ */ K(1),
 	type: (/* @__PURE__ */ B()).check(/* @__PURE__ */ I(64)),
@@ -1544,19 +1545,19 @@ var ln = /* @__PURE__ */ W({
 	nonce: /* @__PURE__ */ q((/* @__PURE__ */ B()).check(/* @__PURE__ */ I(128))),
 	payload: /* @__PURE__ */ Ot()
 });
-function fn(e) {
+function pn(e) {
 	try {
 		return new TextEncoder().encode(JSON.stringify(e)).length;
 	} catch {
 		return Infinity;
 	}
 }
-function pn(e) {
-	if (fn(e) > 8192) return {
+function mn(e) {
+	if (pn(e) > 8192) return {
 		ok: !1,
 		error: "too_large"
 	};
-	let t = dn.safeParse(e);
+	let t = fn.safeParse(e);
 	return t.success ? {
 		ok: !0,
 		value: t.data
@@ -1565,10 +1566,10 @@ function pn(e) {
 		error: "bad_envelope"
 	};
 }
-function mn(e) {
-	let t = pn(e);
+function hn(e) {
+	let t = mn(e);
 	if (!t.ok) return t;
-	let n = un[t.value.type];
+	let n = dn[t.value.type];
 	if (!n) return {
 		ok: !1,
 		error: "unknown_type"
@@ -1585,11 +1586,11 @@ function mn(e) {
 		error: "bad_payload"
 	};
 }
-var hn = /* @__PURE__ */ W({
+var gn = /* @__PURE__ */ W({
 	id: (/* @__PURE__ */ B()).check(/* @__PURE__ */ R(/^[a-z][a-z0-9_-]{0,15}$/)),
 	members: (/* @__PURE__ */ U(X)).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(64)),
 	listeners: /* @__PURE__ */ q((/* @__PURE__ */ U(X)).check(/* @__PURE__ */ I(64)))
-}), gn = (/* @__PURE__ */ W({
+}), _n = (/* @__PURE__ */ W({
 	mode: /* @__PURE__ */ G([
 		"open",
 		"speakers",
@@ -1603,10 +1604,10 @@ var hn = /* @__PURE__ */ W({
 	roomId: X,
 	gameInstanceId: X,
 	sequence: V().check(/* @__PURE__ */ P(0)),
-	mode: qt,
+	mode: Jt,
 	allowedSpeakerIds: /* @__PURE__ */ Bt((/* @__PURE__ */ U(X)).check(/* @__PURE__ */ I(64)), []),
-	groups: /* @__PURE__ */ q((/* @__PURE__ */ U(hn)).check(/* @__PURE__ */ I(8))),
-	video: /* @__PURE__ */ q(gn),
+	groups: /* @__PURE__ */ q((/* @__PURE__ */ U(gn)).check(/* @__PURE__ */ I(8))),
+	video: /* @__PURE__ */ q(_n),
 	epoch: /* @__PURE__ */ q(V().check(/* @__PURE__ */ P(0))),
 	effectiveAtServerMs: V().check(/* @__PURE__ */ F()),
 	expiresAtServerMs: V().check(/* @__PURE__ */ F())
@@ -1626,8 +1627,8 @@ var hn = /* @__PURE__ */ W({
 	epoch: V().check(/* @__PURE__ */ P(0)),
 	sequence: V().check(/* @__PURE__ */ P(0)),
 	allowedPlayerIds: (/* @__PURE__ */ U(X)).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(64)),
-	mode: Jt,
-	audience: Yt,
+	mode: Yt,
+	audience: Xt,
 	effectiveAtServerMs: V().check(/* @__PURE__ */ F()),
 	expiresAtServerMs: V().check(/* @__PURE__ */ F())
 })).check(/* @__PURE__ */ Y((e) => e.expiresAtServerMs > e.effectiveAtServerMs, "expiresAtServerMs 必須晚於 effectiveAtServerMs"), /* @__PURE__ */ Y((e) => new Set(e.allowedPlayerIds).size === e.allowedPlayerIds.length, "名單不得重複")), (/* @__PURE__ */ W({
@@ -1636,10 +1637,10 @@ var hn = /* @__PURE__ */ W({
 	epoch: V().check(/* @__PURE__ */ P(0)),
 	sequence: V().check(/* @__PURE__ */ P(0)),
 	allowedPlayerIds: (/* @__PURE__ */ U(X)).check(/* @__PURE__ */ L(1), /* @__PURE__ */ I(64)),
-	mode: Zt,
-	audience: Qt,
-	language: $t,
-	vocabulary: /* @__PURE__ */ q(cn),
+	mode: Qt,
+	audience: $t,
+	language: en,
+	vocabulary: /* @__PURE__ */ q(ln),
 	effectiveAtServerMs: V().check(/* @__PURE__ */ F()),
 	expiresAtServerMs: V().check(/* @__PURE__ */ F())
 })).check(/* @__PURE__ */ Y((e) => e.expiresAtServerMs > e.effectiveAtServerMs, "expiresAtServerMs 必須晚於 effectiveAtServerMs"), /* @__PURE__ */ Y((e) => new Set(e.allowedPlayerIds).size === e.allowedPlayerIds.length, "名單不得重複"), /* @__PURE__ */ Y((e) => e.audience !== "room" || e.vocabulary === void 0, "audience room 只限語音轉文字（不能帶詞彙表）")), (/* @__PURE__ */ B()).check(/* @__PURE__ */ L(16), /* @__PURE__ */ I(256)), V().check(/* @__PURE__ */ P(0)), (/* @__PURE__ */ U((/* @__PURE__ */ B()).check(/* @__PURE__ */ I(64)))).check(/* @__PURE__ */ I(500));
@@ -1653,7 +1654,7 @@ function Q(e) {
 	}, Q(e);
 }
 // \0@oxc-project+runtime@0.156.0/helpers/esm/toPrimitive.js
-function _n(e, t) {
+function vn(e, t) {
 	if (Q(e) != "object" || !e) return e;
 	var n = e[Symbol.toPrimitive];
 	if (n !== void 0) {
@@ -1664,13 +1665,13 @@ function _n(e, t) {
 	return (t === "string" ? String : Number)(e);
 }
 // \0@oxc-project+runtime@0.156.0/helpers/esm/toPropertyKey.js
-function vn(e) {
-	var t = _n(e, "string");
+function yn(e) {
+	var t = vn(e, "string");
 	return Q(t) == "symbol" ? t : t + "";
 }
 // \0@oxc-project+runtime@0.156.0/helpers/esm/defineProperty.js
-function yn(e, t, n) {
-	return (t = vn(t)) in e ? Object.defineProperty(e, t, {
+function bn(e, t, n) {
+	return (t = yn(t)) in e ? Object.defineProperty(e, t, {
 		value: n,
 		enumerable: !0,
 		configurable: !0,
@@ -1678,8 +1679,8 @@ function yn(e, t, n) {
 	}) : e[t] = n, e;
 }
 // src/index.ts
-var bn = "0.1.0";
-function xn(e = window) {
+var xn = "0.1.0";
+function Sn(e = window) {
 	return {
 		embedded: e.parent !== e,
 		parent: e.parent,
@@ -1696,9 +1697,9 @@ function xn(e = window) {
 		}
 	};
 }
-var Sn = 15e4, $ = class {
+var Cn = 15e4, $ = class {
 	constructor() {
-		yn(this, "map", /* @__PURE__ */ new Map());
+		bn(this, "map", /* @__PURE__ */ new Map());
 	}
 	on(e, t) {
 		let n = this.map.get(e);
@@ -1712,7 +1713,7 @@ var Sn = 15e4, $ = class {
 		}
 	}
 };
-function Cn(e, t, n) {
+function wn(e, t, n) {
 	let r = n - t, i = r / 1e3 % 6, a = {
 		playerId: "mock-player",
 		sessionId: `mock-${t}`,
@@ -1739,16 +1740,16 @@ function Cn(e, t, n) {
 		confidence: .92
 	};
 }
-var wn = class extends Error {
+var Tn = class extends Error {
 	constructor() {
 		super("無法和玩聚平台完成握手（逾時）"), this.name = "HandshakeTimeoutError";
 	}
 };
-function Tn() {
+function En() {
 	let e = /* @__PURE__ */ new Uint8Array(16);
 	return crypto.getRandomValues(e), Array.from(e, (e) => e.toString(16).padStart(2, "0")).join("");
 }
-function En(e, t, n, r, i) {
+function Dn(e, t, n, r, i) {
 	let a = new $(), o = new $(), s = new $(), c = new $(), l, u = (e) => {
 		l !== void 0 && (clearInterval(l), l = void 0, c.emit("state", {
 			state: "stopped",
@@ -1773,10 +1774,11 @@ function En(e, t, n, r, i) {
 		client: {
 			mode: e,
 			player: { ...t.player },
-			launch: t.server ? {
+			launch: {
 				code: t.launchCode,
-				serverUrl: t.server.url
-			} : { code: t.launchCode },
+				...t.server && { serverUrl: t.server.url },
+				...t.assets && { assetBaseUrl: t.assets.baseUrl }
+			},
 			room: { ...t.room },
 			ready: () => n("sdk.ready", {}),
 			loading: { progress: (e) => n("loading.progress", { value: Math.min(1, Math.max(0, e)) }) },
@@ -1811,7 +1813,7 @@ function En(e, t, n, r, i) {
 						reason: "busy"
 					});
 					let i = Date.now(), a = 0;
-					c.emit("state", { state: "started" }), l = setInterval(() => c.emit("pitch", Cn(a++, i, Date.now())), 25);
+					c.emit("state", { state: "started" }), l = setInterval(() => c.emit("pitch", wn(a++, i, Date.now())), 25);
 				},
 				stop: () => e === "platform" ? n("pitch.stop", {}) : u("game"),
 				on: (e, t) => c.on(e, t)
@@ -1846,7 +1848,7 @@ function En(e, t, n, r, i) {
 				purchase: (t) => new Promise((r) => {
 					if (e === "mock" || !/^pur_[A-Za-z0-9_-]{22}$/.test(t)) return r({ status: "failed" });
 					h.get(t)?.("cancelled");
-					let i = setTimeout(() => a("failed"), Sn), a = (e) => {
+					let i = setTimeout(() => a("failed"), Cn), a = (e) => {
 						clearTimeout(i), h.delete(t), r({ status: e });
 					};
 					h.set(t, a), n("purchase.request", { purchaseId: t });
@@ -1854,7 +1856,7 @@ function En(e, t, n, r, i) {
 				joinPool: (t) => new Promise((r) => {
 					if (e === "mock" || !/^pool_[A-Za-z0-9_-]{22}$/.test(t)) return r({ status: "failed" });
 					g.get(t)?.("failed");
-					let i = setTimeout(() => a("failed"), Sn), a = (e) => {
+					let i = setTimeout(() => a("failed"), Cn), a = (e) => {
 						clearTimeout(i), g.delete(t), r({ status: e });
 					};
 					g.set(t, a), n("pool.request", { poolId: t });
@@ -1888,10 +1890,10 @@ function En(e, t, n, r, i) {
 		}
 	};
 }
-function Dn() {
-	return En("mock", {
+function On() {
+	return Dn("mock", {
 		protocolVersion: 1,
-		launchCode: `mock-${Tn()}`,
+		launchCode: `mock-${En()}`,
 		player: {
 			name: "測試玩家",
 			locale: "zh-TW"
@@ -1899,7 +1901,7 @@ function Dn() {
 		room: { id: "mock-room" }
 	}, () => {}, () => {}).client;
 }
-function On(e) {
+function kn(e) {
 	try {
 		let t = new URL(e).searchParams, n = new URL(t.get("pt_dev")), r = t.get("pt_player") ?? "";
 		return n.protocol === "http:" && [
@@ -1914,7 +1916,7 @@ function On(e) {
 		return null;
 	}
 }
-async function kn(e, t) {
+async function An(e, t) {
 	let n = {};
 	try {
 		let r = await e.fetch(`${t.origin}/dev/launch-code?player=${t.player}`);
@@ -1932,10 +1934,10 @@ async function kn(e, t) {
 			locale: "zh-TW"
 		},
 		room: { id: a }
-	}, s = Nn(n.serverUrl);
-	return s && (o.server = { url: s }), En("mock", o, () => {}, () => {}, Mn(e, t)).client;
+	}, s = Pn(n.serverUrl);
+	return s && (o.server = { url: s }), typeof n.assetDir == "string" && /^[\w][\w.-]*(\/[\w][\w.-]*)*$/.test(n.assetDir) && (o.assets = { baseUrl: `${new URL(e.href).origin}/${n.assetDir}/` }), Dn("mock", o, () => {}, () => {}, Nn(e, t)).client;
 }
-function An(e) {
+function jn(e) {
 	let { text: t, phrase: n, slots: r } = e ?? {};
 	if (typeof t != "string" || t === "") return [];
 	let i = {
@@ -1949,7 +1951,7 @@ function An(e) {
 	}
 	return [i];
 }
-var jn = [
+var Mn = [
 	"game",
 	"user",
 	"denied",
@@ -1961,7 +1963,7 @@ var jn = [
 	"busy",
 	"closed"
 ];
-function Mn(e, t) {
+function Nn(e, t) {
 	return (n, r) => {
 		let i = !0, a = !1, o = async () => {
 			if (!a) {
@@ -1973,9 +1975,9 @@ function Mn(e, t) {
 					if (s) return;
 					for (let e of Array.isArray(o.results) ? o.results : []) {
 						let t = e.alternatives;
-						Array.isArray(t) && n(t.flatMap((e) => An(e)));
+						Array.isArray(t) && n(t.flatMap((e) => jn(e)));
 					}
-					typeof o.stop == "string" && jn.includes(o.stop) && r(o.stop);
+					typeof o.stop == "string" && Mn.includes(o.stop) && r(o.stop);
 				} catch {} finally {
 					a = !1;
 				}
@@ -1986,7 +1988,7 @@ function Mn(e, t) {
 		};
 	};
 }
-function Nn(e) {
+function Pn(e) {
 	if (typeof e != "string") return null;
 	try {
 		let t = new URL(e);
@@ -1999,10 +2001,10 @@ function Nn(e) {
 		return null;
 	}
 }
-function Pn(e) {
-	let t = e.transport ?? xn(), n = On(t.href);
-	if (n) return kn(t, n);
-	if (!t.embedded) return Promise.resolve(Dn());
+function Fn(e) {
+	let t = e.transport ?? Sn(), n = kn(t.href);
+	if (n) return An(t, n);
+	if (!t.embedded) return Promise.resolve(On());
 	let r = e.platformOrigins.filter((e) => e !== "*");
 	if (r.length === 0) return Promise.reject(/* @__PURE__ */ Error("platformOrigins 未設定：請填入玩聚平台的完整來源"));
 	let i = e.timeoutMs ?? 5e3, a = e.helloIntervalMs ?? 250;
@@ -2018,29 +2020,29 @@ function Pn(e) {
 			} : {},
 			payload: t
 		}), f = () => {
-			let e = d("sdk.hello", { sdkVersion: bn }, !1);
+			let e = d("sdk.hello", { sdkVersion: xn }, !1);
 			for (let n of r) t.post(e, n);
 		}, p = () => {
 			clearInterval(h), clearTimeout(g);
 		}, m = t.listen((n) => {
 			if (n.source !== t.parent || (s ? n.origin !== s : !r.includes(n.origin))) return;
-			let i = mn(n.data);
+			let i = hn(n.data);
 			if (!i.ok) return;
 			let a = i.value;
 			if (s) a.instance === c && a.nonce === l && u?.(a);
 			else {
 				if (a.type !== "sdk.init" || !a.instance || !a.nonce) return;
 				s = n.origin, c = a.instance, l = a.nonce, p();
-				let r = En("platform", a.payload, (e, n) => {
+				let r = Dn("platform", a.payload, (e, n) => {
 					t.post(d(e, n, !0), s);
 				}, m);
 				u = r.dispatch, e(r.client);
 			}
 		}), h = setInterval(f, a), g = setTimeout(() => {
-			p(), m(), n(new wn());
+			p(), m(), n(new Tn());
 		}, i);
 		f();
 	});
 }
-var Fn = { init: Pn };
-export { wn as HandshakeTimeoutError, Fn as PlayTogether, bn as SDK_VERSION, xn as browserTransport, On as devPlatform, Pn as init, Cn as mockPitchFrame };
+var In = { init: Fn };
+export { Tn as HandshakeTimeoutError, In as PlayTogether, xn as SDK_VERSION, Sn as browserTransport, kn as devPlatform, Fn as init, wn as mockPitchFrame };

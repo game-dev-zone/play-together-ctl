@@ -83,6 +83,8 @@ type fakePlatform struct {
 	speech     map[string]*fakeSpeech // 玩家代號 → 語音指令的狀態（fakespeech.go）
 	// serverURL：代管專案在本機的遊戲伺服器網址；發啟動碼時一起給畫面（SDK 放進 launch.serverUrl），和正式平台一樣
 	serverURL string
+	// assetDir：playtogether.json 的 assets.dir；SDK 放進 launch.assetBaseUrl
+	assetDir string
 	// 點數下注（fakepoints.go）：pointsStake 是專案有沒有宣告 economy.platformPointsStake；points 用到時才建立
 	pointsStake bool
 	points      *fakePoints
@@ -700,6 +702,9 @@ func (f *fakePlatform) launchCode(w http.ResponseWriter, r *http.Request) {
 	out := map[string]string{"launchCode": code, "name": p.Name, "roomId": roomID}
 	if f.serverURL != "" {
 		out["serverUrl"] = f.serverURL
+	}
+	if f.assetDir != "" { // SDK 放進 launch.assetBaseUrl
+		out["assetDir"] = f.assetDir
 	}
 	f.write(w, 200, out)
 }

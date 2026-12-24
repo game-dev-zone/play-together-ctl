@@ -60,6 +60,8 @@ var locale: String = ""
 var launch_code: String = ""
 ## 遊戲伺服器由玩聚代管時，這個房間的伺服器網址（例如 https://d-….ikuwra.com）；自己架伺服器時是空字串
 var server_url: String = ""
+## playtogether.json 開啟 assets 時，這個版本的大型素材網址（結尾是 /）；沒有時是空字串
+var asset_base_url: String = ""
 ## 平台房號
 var room_id: String = ""
 var is_initialized: bool = false
@@ -282,6 +284,7 @@ func _apply(info: Dictionary) -> void:
 	locale = str(player.get("locale", ""))
 	launch_code = str(info.get("launchCode", ""))
 	server_url = str(info.get("serverUrl", ""))
+	asset_base_url = str(info.get("assetBaseUrl", ""))
 	room_id = str(info.get("roomId", ""))
 	is_initialized = true
 	initialized.emit(info)
