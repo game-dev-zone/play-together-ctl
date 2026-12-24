@@ -209,6 +209,14 @@ func syncAssets(c client, sub string, prune bool) error {
 	if len(bad) > 0 {
 		return errors.New(strings.Join(bad, "\n"))
 	}
+	// 和 pt upload 相同的硬性檢查（私鑰、密鑰檔、禁止的內容）：素材會公開在網路上，上傳前就要擋下
+	if sub != "status" {
+		for _, f := range checkProject(p, webDir) {
+			if f.level == levelHard {
+				return errors.New("沒有通過平台硬性規則，還沒有上傳：" + f.msg)
+			}
+		}
+	}
 	files, err := scanWeb(webDir, p.assetDir(), func(string) {})
 	if err != nil {
 		return err

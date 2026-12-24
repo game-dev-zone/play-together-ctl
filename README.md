@@ -132,6 +132,7 @@ Godot 專案需要 Godot 4.3 以上與網頁匯出範本（Godot 編輯器 → �
 - `pt status`：版本與上架資料的審核狀態、退件條號與原因、正式分級（由平台審核決定；還沒審核過時顯示「尚未審核」）。
 - `pt submit [-version 版本] [-replace]`：送審已經上傳、檢查通過的草稿版本（與草稿上架資料），不重新上傳。送審授權失效時，會改用 `pt login -register` 的授權。
 - `pt preview [-version 版本]`：開預覽房間並印出網址，用手機在玩聚外殼裡實測上傳的版本（預設最新一個檢查通過、沒有撤回或退件的版本；只有團隊成員能進、1 小時到期；要先 `pt login`）。
+- **大型遊戲**（要請玩聚開通）：`pt limits` 看這款遊戲的實際上限與已使用的空間；`pt upload` 打包前就列出超過上限的檔案，大檔案分段上傳，中斷時重新執行同一個指令會接著傳。`playtogether.json` 加上 `"assets": {"enabled": true, "dir": "assets", "lazyLoading": true}` 後，素材和程式分開上傳，沒有變更的不用重傳；遊戲用相對路徑或 `pt.launch.assetBaseUrl` 載入。`pt assets status|upload|sync|list|versions|delete` 管理素材。
 - `pt withdraw`：撤回審核中的版本（和 App Store 的「從審核中移除」相同），一起送審的上架資料回到草稿，改好再送。`pt upload`／`pt submit` 遇到其他版本審核中時，會詢問要不要撤回它、改送新的（非互動環境用 `-replace`）。
 - `pt login`：在瀏覽器用玩聚帳號確認短碼與團隊，取得送審授權（30 天，可以在玩聚前台的開發者頁撤銷）。之後 `pt upload` 會在檢查通過後**直接送審**版本與上架資料（`-no-submit` 只上傳）；沒登入時只上傳，可以到開發者頁預覽、調整圖片裁切、送審。`pt logout` 刪除這台電腦上的授權。上傳金鑰只能上傳、不能送審。
 - **平台網址**：就是玩聚網站的網址（例如 `https://玩聚網域`），平台 API 在同一個網址的 `/v1` 底下，沒有另外的 API 網域，也不要加 `/v1`、`/api` 等路徑。`pt login`、`pt upload`、`pt status` 依序讀 `-api`、環境變數 `PT_API_URL`、`playtogether.json` 的 `platform`；不在專案裡時用 `pt login -api <平台網址>`。`platform` 還是 `pt new` 的預設值 `https://（平台網址）` 時會直接提示要改。

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -27,6 +28,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -231,7 +233,7 @@ func checkSizes(files []webFile, l *platformLimits) []string {
 	if len(badExt) > 0 {
 		out = append(out, fmt.Sprintf("平台不接受的檔案類型（%d 個）：%s（自訂的二進位資源可以用 .bin）", len(badExt), strings.Join(badExt[:min(10, len(badExt))], "、")))
 	}
-	if len(out) > 0 && !lim.Large && program+assets > generalLimits.MaxTotalBytes {
+	if l != nil && len(out) > 0 && !lim.Large && program+assets > generalLimits.MaxTotalBytes {
 		out = append(out, "這款遊戲還沒有開通大型遊戲：請聯絡玩聚開通（pt limits 看目前的上限）")
 	}
 	return out
@@ -280,6 +282,49 @@ func estimateZip(files []webFile) int64 {
 	return stored + int64(float64(total)*float64(sampledOut)/float64(sampledIn))
 }
 
+// incompressible：大檔案取中間 64 KB 試壓，壓不動（省不到 3%）的直接存放。只看內容，結果固定（續傳需要）。
+func incompressible(f webFile) bool {
+	if f.size < 1<<20 {
+		return false
+	}
+	fh, err := os.Open(f.path)
+	if err != nil {
+		return false
+	}
+	defer fh.Close()
+	buf := make([]byte, 64<<10)
+	if _, err := fh.ReadAt(buf, f.size/2); err != nil {
+		return false
+	}
+	var n countWriter
+	w, _ := flate.NewWriter(&n, flate.DefaultCompression)
+	_, _ = w.Write(buf)
+	_ = w.Close()
+	return int(n) > len(buf)*97/100
+}
+
+// removeOnInterrupt：按 Ctrl-C 中斷時刪掉暫存的 ZIP（大型遊戲一份就好幾 GB）；重新執行會產生相同的 ZIP 再續傳。
+func removeOnInterrupt(name string) {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-ch
+		fmt.Fprintln(os.Stderr, "\n已中斷。已經傳完的部分平台會保留（遊戲 1 天、素材 7 天）：重新執行同一個指令會接著傳")
+		os.Remove(name) // 緊接著結束：其他工作來不及因為檔案不見而印出錯誤
+		os.Exit(130)
+	}()
+}
+
+// cleanStaleZips 刪掉一天以前、當機或強制結束留下的暫存 ZIP（檔名是 pt 自己的格式）。
+func cleanStaleZips() {
+	old, _ := filepath.Glob(filepath.Join(os.TempDir(), "pt-upload-*.zip"))
+	for _, p := range old {
+		if st, err := os.Lstat(p); err == nil && st.Mode().IsRegular() && time.Since(st.ModTime()) > 24*time.Hour {
+			os.Remove(p)
+		}
+	}
+}
+
 type countWriter int64
 
 func (c *countWriter) Write(p []byte) (int, error) { *c += countWriter(len(p)); return len(p), nil }
@@ -287,10 +332,12 @@ func (c *countWriter) Write(p []byte) (int, error) { *c += countWriter(len(p)); 
 // zipFiles 把（不是素材的）檔案打包到暫存檔：邊壓縮邊寫入磁碟、邊算雜湊；超過 4 GB 時自動使用 ZIP64。
 // 相同的內容一定產生相同的 ZIP（固定排序與時間），上傳中斷後重新執行才接得上。
 func zipFiles(files []webFile, pr *progress) (name, sum string, n int64, count int, err error) {
+	cleanStaleZips()
 	out, err := os.CreateTemp("", "pt-upload-*.zip")
 	if err != nil {
 		return "", "", 0, 0, err
 	}
+	removeOnInterrupt(out.Name())
 	defer func() {
 		if cerr := out.Close(); err == nil {
 			err = cerr
@@ -308,7 +355,7 @@ func zipFiles(files []webFile, pr *progress) (name, sum string, n int64, count i
 			continue
 		}
 		method := zip.Deflate
-		if storedExt[strings.ToLower(path.Ext(f.rel))] {
+		if storedExt[strings.ToLower(path.Ext(f.rel))] || incompressible(f) {
 			method = zip.Store
 		}
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: f.rel, Method: method, Modified: stamp})
@@ -506,7 +553,7 @@ feed:
 	wg.Wait()
 	pr.finish()
 	if err := context.Cause(ctx); err != nil {
-		return fmt.Errorf("上傳中斷：%w\n已經傳完的部分平台會保留 7 天：重新執行同一個指令會接著傳", err)
+		return fmt.Errorf("上傳中斷：%w\n已經傳完的部分平台會保留（遊戲 1 天、素材 7 天）：重新執行同一個指令會接著傳", err)
 	}
 	return nil
 }
