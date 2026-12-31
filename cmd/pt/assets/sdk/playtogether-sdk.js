@@ -1788,6 +1788,7 @@ function Dn(e, t, n, r, i) {
 			},
 			ui: {
 				share: () => n("ui.share", {}),
+				openMenu: () => n("ui.menu", {}),
 				fullscreen: () => n("ui.fullscreen", {}),
 				orientation: (e) => n("ui.orientation", { orientation: e }),
 				pttButton: ({ visible: e }) => n("ui.pttButton", { visible: e }),

@@ -113,10 +113,16 @@ func game_ended(duration_sec: float = -1.0) -> void:
 		_bridge.gameEnded(duration_sec)
 
 
-## 開啟平台的分享面板
+## 打開平台選單並移到最上方的邀請與分享
 func share() -> void:
 	if _bridge:
 		_bridge.share()
+
+
+## 打開平台選單（房間資訊、邀請、房間設定、我的設定），可以接在遊戲自己的「房間」按鈕上；每秒最多 2 次
+func open_menu() -> void:
+	if _bridge:
+		_bridge.openMenu()
 
 
 ## 請求滿版。必須在玩家點擊後呼叫

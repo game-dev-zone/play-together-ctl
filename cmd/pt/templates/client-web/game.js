@@ -93,6 +93,11 @@ async function main() {
   $('start').onclick = () => { sfx.unlock(); act('start'); };
   $('tap').onclick = () => { sfx.unlock(); sfx.tap(); act('tap'); };
   pt.on('mute', ({ muted }) => sfx.setMuted(muted)); // 平台的「遊戲聲音」開關
+  // 平台浮動按鈕佔用的區域（直式在上方、橫式在左右，鏡頭畫面展開時右側更寬）：自己的按鈕不要放在那裡
+  pt.ui.on('insets', ({ top, right, bottom, left }) => {
+    const s = document.documentElement.style;
+    for (const [k, v] of Object.entries({ top, right, bottom, left })) s.setProperty(`--pt-${k}`, `${v}px`);
+  });
   pt.on('resume', () => act('state')); // 從背景回來時立刻更新
   pt.ready(); // 平台會收起載入畫面
   pt.ui.orientation(cfg.orientation || 'portrait'); // 告訴平台這款遊戲的畫面方向（要在 ready 之後送，之前送的會被忽略）

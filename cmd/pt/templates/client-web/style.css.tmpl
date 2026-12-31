@@ -1,6 +1,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif; background: #fffaf2; color: #1d2140; }
-main { max-width: 480px; margin: 0 auto; padding: 72px 16px 24px; text-align: center; } /* 上方留空間給平台的浮動按鈕 */
+/* 平台浮動按鈕（選單、麥克風）佔用的區域：game.js 依 pt.ui.on('insets') 設定 --pt-top 等，預設值是直式的上方 64px */
+main { max-width: 480px; margin: 0 auto; padding: calc(8px + var(--pt-top, 64px)) calc(16px + var(--pt-right, 0px)) calc(24px + var(--pt-bottom, 0px)) calc(16px + var(--pt-left, 0px)); text-align: center; }
 button { width: 100%; min-height: 64px; margin: 8px 0; border: 0; border-radius: 16px; font: inherit; font-size: 1.3rem; font-weight: 800; color: #fff; background: #d93a3a; touch-action: manipulation; }
 #start { background: #1b6fdc; }
 ol { text-align: left; font-size: 1.1rem; }
@@ -9,7 +10,7 @@ ol { text-align: left; font-size: 1.1rem; }
 
 /* 橫拿時：左邊是按鈕，右邊是玩家列表 */
 @media (orientation: landscape) {
-  main { max-width: 880px; padding: 56px 24px 16px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; align-items: start; }
+  main { max-width: 880px; padding: calc(16px + var(--pt-top, 0px)) calc(24px + var(--pt-right, 64px)) calc(16px + var(--pt-bottom, 0px)) calc(24px + var(--pt-left, 64px)); /* 橫式：平台按鈕在左右兩側 */ display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; align-items: start; }
   main > * { grid-column: 1; }
   #players { grid-column: 2; grid-row: 1 / span 6; margin-top: 0; }
   h1 { margin: 0 0 8px; }
