@@ -550,13 +550,6 @@ func (f *fakePlatform) pointsBuyIn(_ *http.Request, body []byte) (map[string]any
 		}
 		return f.withTableStatusLocked(prev, prev.buyInReceipt(true)), "入座 " + in.SessionID + replayNote(true), nil
 	}
-	if err := f.pointsGateLocked(); err != nil {
-		return nil, "", err
-	}
-	code, err := f.betGuardLocked(room, in.PlayerID, in.Epoch)
-	if err != nil {
-		return nil, "", err
-	}
 	for _, s := range p.seats {
 		if s.RoomID == in.RoomID && s.TableID == in.TableID && s.House != in.House {
 			return nil, "", pointsErr(409, "table_mode_mismatch", "同一張桌不能混用玩家之間的牌桌與機台型（house）")
@@ -576,6 +569,14 @@ func (f *fakePlatform) pointsBuyIn(_ *http.Request, body []byte) (map[string]any
 		if _, seated := p.tableRemainingLocked(in.RoomID, in.TableID); len(seated) >= fakeMaxTableSeats {
 			return nil, "", pointsErr(409, "table_full", fmt.Sprintf("一張桌最多 %d 人同時坐著", fakeMaxTableSeats))
 		}
+	}
+	// 和平台相同：桌況先檢查，之後才是平台核准與玩家
+	if err := f.pointsGateLocked(); err != nil {
+		return nil, "", err
+	}
+	code, err := f.betGuardLocked(room, in.PlayerID, in.Epoch)
+	if err != nil {
+		return nil, "", err
 	}
 	if err := f.stakeAllowedLocked(code, in.Amount); err != nil {
 		return nil, "", err
@@ -662,7 +663,7 @@ func (f *fakePlatform) pointsCashOut(_ *http.Request, body []byte) (map[string]a
 			return nil, "", pointsErr(409, "table_overdraw", fmt.Sprintf("桌 %s 目前剩 %d（轉入總和 %d − 已轉出 %d）：玩家之間的牌桌轉出不能超過轉入", s.TableID, buyins-cashouts, buyins, cashouts))
 		}
 		if r, seated := p.tableRemainingLocked(s.RoomID, s.TableID); len(seated) == 1 && amount != r {
-			return nil, "", pointsErr(409, "table_remaining_mismatch", fmt.Sprintf("最後一位離座要剛好轉出桌上剩下的 %d", r)).with(map[string]any{"remaining": r})
+			return nil, "", pointsErr(409, "table_remaining_mismatch", fmt.Sprintf("最後一位離座要剛好轉出桌上剩下的 %d", r)).with(map[string]any{"remaining": r, "tableStatus": "open"})
 		}
 	}
 	kind := map[bool]string{true: "機台轉出", false: "牌桌轉出"}[s.House]

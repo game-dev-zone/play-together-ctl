@@ -414,6 +414,9 @@ func TestFakeTables(t *testing.T) {
 	want("有人轉出後不能作廢", err, "table_has_cashouts")
 	_, err = c.TableCashOut(ctx, "t5-p2", 0)
 	want("最後離座要結清", err, "table_remaining_mismatch")
+	if !errors.As(err, &apiE) || apiE.TableStatus != "open" {
+		t.Fatalf("最後離座的錯誤要帶 tableStatus：%+v", apiE)
+	}
 	_, err = c.TableCashOut(ctx, "t5-p2", 10)
 	must(t, err)
 
@@ -479,6 +482,9 @@ func TestFakeTables(t *testing.T) {
 		}
 		want("超過 24 小時停止轉入", err, "table_draining")
 		_ = r
+		// 和平台相同：桌況先於玩家檢查（局數錯也是 table_draining）
+		_, err = c.TableBuyIn(ctx, playtogether.TableBuyIn{RoomID: roomID, PlayerID: p3.ID, Epoch: epoch + 9, TableID: "fixed", SessionID: "fixed-bad-epoch", Amount: 1})
+		want("桌況先檢查", err, "table_draining")
 	}
 	r, err = c.TableCashOut(ctx, "fixed-r2", 10)
 	must(t, err)
