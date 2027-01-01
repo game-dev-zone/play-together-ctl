@@ -327,6 +327,8 @@ func TestFakeTables(t *testing.T) {
 	if !st.Replayed || bal("p1") != fakePointsStart-100 {
 		t.Fatalf("重送：%+v", st)
 	}
+	_, err = c.TableOpen(ctx, playtogether.TableOpen{RoomID: roomID, TableID: "t1", Seats: seats("t1", 90, p1, p2)})
+	want("同一個桌號 open 內容不同", err, "idempotency_conflict")
 	if err := fp.restart(); err == nil || !strings.Contains(err.Error(), "points_table_open") {
 		t.Fatalf("有進行中的牌桌不能重新開始：%v", err)
 	}
@@ -401,8 +403,13 @@ func TestFakeTables(t *testing.T) {
 	}
 	buy("t5", p1, 30)
 	buy("t5", p2, 30)
-	_, err = c.TableCashOut(ctx, "t5-p1", 50)
+	_, err = c.TableOpen(ctx, playtogether.TableOpen{RoomID: roomID, Epoch: epoch, TableID: "t5", Seats: seats("t5x", 10, p1, p3)})
+	want("單人 buyin 開的桌不能 open", err, "table_exists")
+	r, err := c.TableCashOut(ctx, "t5-p1", 50)
 	must(t, err)
+	if r.TableStatus != "open" || r.Remaining == nil || *r.Remaining != 10 {
+		t.Fatalf("轉出的回應要帶牌桌現況：%+v", r)
+	}
 	_, err = c.TableVoid(ctx, roomID, "t5", "x")
 	want("有人轉出後不能作廢", err, "table_has_cashouts")
 	_, err = c.TableCashOut(ctx, "t5-p2", 0)
@@ -459,4 +466,23 @@ func TestFakeTables(t *testing.T) {
 	clock = clock.Add(7 * time.Hour)
 	_, err = c.TableBuyIn(ctx, playtogether.TableBuyIn{RoomID: roomID, PlayerID: p1.ID, Epoch: epoch, TableID: "fixed", SessionID: "fixed-r2", Amount: 10})
 	must(t, err)
+
+	// 24 小時：桌上有入座超過 24 小時時停止新的轉入（其他人持續有活動，桌不會到期）
+	for h := 0; h < 25; h += 5 {
+		clock = clock.Add(5 * time.Hour)
+		r, err := c.TableBuyIn(ctx, playtogether.TableBuyIn{RoomID: roomID, PlayerID: p2.ID, Epoch: epoch, TableID: "fixed", SessionID: fmt.Sprintf("fixed-k%d", h), Amount: 1})
+		if h < 20 {
+			must(t, err)
+			_, err = c.TableCashOut(ctx, fmt.Sprintf("fixed-k%d", h), 1)
+			must(t, err)
+			continue
+		}
+		want("超過 24 小時停止轉入", err, "table_draining")
+		_ = r
+	}
+	r, err = c.TableCashOut(ctx, "fixed-r2", 10)
+	must(t, err)
+	if _, err := c.TableBuyIn(ctx, playtogether.TableBuyIn{RoomID: roomID, PlayerID: p2.ID, Epoch: epoch, TableID: "fixed", SessionID: "fixed-after", Amount: 1}); err != nil {
+		t.Fatalf("那一筆離座後恢復：%v", err)
+	}
 }

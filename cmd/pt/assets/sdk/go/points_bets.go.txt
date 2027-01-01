@@ -81,6 +81,9 @@ type TableResult struct {
 	Replayed      bool   `json:"replayed"`
 	TestPoints    bool   `json:"testPoints"`
 	House         bool   `json:"house"` // 機台型
+	// TableStatus 與 Remaining 是處理後的牌桌現況（只有玩家之間的牌桌）：open、draining 等，與桌上剩下的點數
+	TableStatus string `json:"tableStatus,omitempty"`
+	Remaining   *int64 `json:"remaining,omitempty"`
 }
 
 // GetPointsBalance 取得房間裡一位玩家的點數狀態。

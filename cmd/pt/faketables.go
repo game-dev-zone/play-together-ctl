@@ -72,7 +72,37 @@ func (f *fakePlatform) tableViewLocked(t *fakeTable) map[string]any {
 		}
 		seats = append(seats, map[string]any{"playerId": f.players[s.Player].ID, "sessionId": s.ID, "buyin": s.BuyIn, "status": s.Status, "returned": returned})
 	}
-	return map[string]any{"tableId": t.TableID, "tableStatus": t.Status, "remaining": r, "seats": seats}
+	status := t.Status
+	if f.tableDrainingLocked(t) {
+		status = "draining"
+	}
+	return map[string]any{"tableId": t.TableID, "tableStatus": status, "remaining": r, "seats": seats}
+}
+
+// tableDrainingLocked：open 的桌上有入座坐超過 24 小時（停止新的轉入；不存，推算）。
+func (f *fakePlatform) tableDrainingLocked(t *fakeTable) bool {
+	if t.Status != "open" {
+		return false
+	}
+	_, seated := f.pointsLocked().tableRemainingLocked(t.RoomID, t.TableID)
+	for _, s := range seated {
+		if f.now().Sub(s.CreatedAt) > fakeTableDrain {
+			return true
+		}
+	}
+	return false
+}
+
+// withTableStatusLocked：玩家之間的牌桌的轉入、轉出回應加上目前的牌桌現況（tableStatus、remaining）。
+func (f *fakePlatform) withTableStatusLocked(s *fakeSeat, out map[string]any) map[string]any {
+	if s.House {
+		return out
+	}
+	if t := f.pointsLocked().tableLocked(s.RoomID, s.TableID); t != nil {
+		view := f.tableViewLocked(t)
+		out["tableStatus"], out["remaining"] = view["tableStatus"], view["remaining"]
+	}
+	return out
 }
 
 // closedTableErr：牌桌已經關閉或轉人工時的錯誤（附現況）。
@@ -231,7 +261,10 @@ func (f *fakePlatform) pointsTableOpen(_ *http.Request, body []byte) (map[string
 		if t.Status != "open" {
 			return nil, "", f.closedTableErr(t)
 		}
-		return nil, "", pointsErr(409, "table_exists", "這個 tableId 已經有人入座：table/open 只能用在新的桌號")
+		if t.OpenHash != "" {
+			return nil, "", pointsErr(409, "idempotency_conflict", "這個 tableId 已經 open 過，這次的內容不同")
+		}
+		return nil, "", pointsErr(409, "table_exists", "這個 tableId 已經有人用 table/buyin 入座：table/open 只能用在新的桌號")
 	}
 	for _, s := range in.Seats {
 		if p.seats[s.SessionID] != nil {

@@ -14,7 +14,6 @@ package main
 //   - 點數只存在記憶體，pt dev 結束就清掉；每位玩家第一次用到時有 fakePointsStart 點，控制面板可以再發。
 //   - 時間不會真的過 6 小時：控制面板「牌桌到期」把還有人坐著的牌桌當成 6 小時沒有活動，之後碰到那張桌的請求
 //     （或控制面板下一次更新，相當於平台的定期工作）依整桌規則處理；注單與機台型不做逾時（bet_expired）。
-//     24 小時停止轉入（table_draining）不模擬。
 //   - 控制面板「下一個回應遺失」：下一個成功的點數寫入照常處理，但回 504，模擬平台處理了、遊戲伺服器沒收到回應
 //     （遊戲伺服器要用相同內容重送，或 table/void）。
 //   - 沒有帳號凍結、停權（purchases_suspended）；預覽房間（preview_room）在玩聚上不能用點數，要在 dev 或 stage 的一般房間測試。
@@ -43,8 +42,9 @@ const (
 	fakePointsStart    = 1000 // 每位玩家一開始的測試點數
 	fakePointsGrant    = 500  // 控制面板「發點數」一次的數量
 	fakeMaxPointTxs    = 200
-	fakeTableIdle      = 6 * time.Hour // 牌桌最後一次成功的轉入或轉出超過這麼久就到期
-	fakeMaxTableSeats  = 50            // 一張桌同時坐著的人數上限
+	fakeTableIdle      = 6 * time.Hour  // 牌桌最後一次成功的轉入或轉出超過這麼久就到期
+	fakeTableDrain     = 24 * time.Hour // 桌上有入座坐超過這麼久，停止新的轉入
+	fakeMaxTableSeats  = 50             // 一張桌同時坐著的人數上限
 	fakeReasonMaxLen   = 300
 )
 
@@ -69,9 +69,9 @@ type fakePoints struct {
 
 // fakeTable 是玩家之間的牌桌狀態（機台型沒有）。Status：open、settled、voided、timed_out、manual。
 type fakeTable struct {
-	RoomID, TableID, Status          string
-	OpenHash, SettleHash, VoidHash   string
-	LastActivity                     time.Time
+	RoomID, TableID, Status        string
+	OpenHash, SettleHash, VoidHash string
+	LastActivity                   time.Time
 }
 
 type fakeBet struct {
@@ -548,7 +548,7 @@ func (f *fakePlatform) pointsBuyIn(_ *http.Request, body []byte) (map[string]any
 		if prev.Hash != h {
 			return nil, "", pointsErr(409, "idempotency_conflict", "同一個 sessionId 送了不同的內容")
 		}
-		return prev.buyInReceipt(true), "入座 " + in.SessionID + replayNote(true), nil
+		return f.withTableStatusLocked(prev, prev.buyInReceipt(true)), "入座 " + in.SessionID + replayNote(true), nil
 	}
 	if err := f.pointsGateLocked(); err != nil {
 		return nil, "", err
@@ -569,6 +569,9 @@ func (f *fakePlatform) pointsBuyIn(_ *http.Request, body []byte) (map[string]any
 		}
 		if t.Status != "open" {
 			return nil, "", f.closedTableErr(t)
+		}
+		if f.tableDrainingLocked(t) {
+			return nil, "", pointsErr(409, "table_draining", "桌上有入座超過 24 小時：停止新的轉入，那一筆離座後恢復").with(f.tableViewLocked(t))
 		}
 		if _, seated := p.tableRemainingLocked(in.RoomID, in.TableID); len(seated) >= fakeMaxTableSeats {
 			return nil, "", pointsErr(409, "table_full", fmt.Sprintf("一張桌最多 %d 人同時坐著", fakeMaxTableSeats))
@@ -593,7 +596,7 @@ func (f *fakePlatform) pointsBuyIn(_ *http.Request, body []byte) (map[string]any
 		}
 		t.LastActivity = f.now()
 	}
-	return s.buyInReceipt(false), fmt.Sprintf("%s %s %d（桌 %s），剩 %d 點", f.players[code].Name, kind, in.Amount, in.TableID, s.BuyInAfter), nil
+	return f.withTableStatusLocked(s, s.buyInReceipt(false)), fmt.Sprintf("%s %s %d（桌 %s），剩 %d 點", f.players[code].Name, kind, in.Amount, in.TableID, s.BuyInAfter), nil
 }
 
 // POST /v1/game/points/table/cashout {sessionId, amount}
@@ -616,7 +619,7 @@ func (f *fakePlatform) pointsCashOut(_ *http.Request, body []byte) (map[string]a
 	case s == nil:
 		return nil, "", pointsErr(404, "session_not_found", "")
 	case s.Status == "left" && s.CashOutHash == h:
-		return s.closeReceipt(true), "轉出 " + in.SessionID + replayNote(true), nil
+		return f.withTableStatusLocked(s, s.closeReceipt(true)), "轉出 " + in.SessionID + replayNote(true), nil
 	case s.Status == "left" || s.Status == "refunded":
 		return nil, "", pointsErr(409, "session_closed", "這次入座已經轉出或退回")
 	}
@@ -667,7 +670,7 @@ func (f *fakePlatform) pointsCashOut(_ *http.Request, body []byte) (map[string]a
 	if t != nil {
 		t.LastActivity = f.now()
 	}
-	return s.closeReceipt(false), fmt.Sprintf("%s %s %d（轉入 %d），剩 %d 點", f.players[s.Player].Name, kind, amount, s.BuyIn, s.CloseAfter), nil
+	return f.withTableStatusLocked(s, s.closeReceipt(false)), fmt.Sprintf("%s %s %d（轉入 %d），剩 %d 點", f.players[s.Player].Name, kind, amount, s.BuyIn, s.CloseAfter), nil
 }
 
 // ---------- 控制面板 ----------
