@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/game-dev-zone/play-together-ctl/internal/playtogether"
 )
@@ -267,4 +269,194 @@ func TestDevPointsStake(t *testing.T) {
 	if devPointsStake(nil) {
 		t.Error("nil 專案")
 	}
+}
+
+// 本機假平台的整桌接口：open、settle、void（含先作廢）、最後離座要結清、牌桌到期的規則、重新開始被擋、回應遺失。
+func TestFakeTables(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	fp := newFakePlatform(pub)
+	fp.pointsStake = true
+	clock := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	fp.now = func() time.Time { return clock }
+	srv := httptest.NewServer(fp.handler(nil))
+	t.Cleanup(srv.Close)
+	c := &playtogether.Client{BaseURL: srv.URL, KeyID: fakeKeyID, PrivateKey: priv, Now: func() time.Time { return clock }}
+	ctx := context.Background()
+	code := func(err error) string {
+		var e *playtogether.APIError
+		if errors.As(err, &e) {
+			return e.Code
+		}
+		if err != nil {
+			return err.Error()
+		}
+		return ""
+	}
+	want := func(what string, err error, c string) {
+		t.Helper()
+		if got := code(err); got != c {
+			t.Fatalf("%s：要 %q，結果 %q", what, c, got)
+		}
+	}
+	join := func(code string) *fakePlayer {
+		lc, p, _, err := fp.issue(code)
+		must(t, err)
+		_, err = c.ExchangeLaunchCode(ctx, lc)
+		must(t, err)
+		return p
+	}
+	p1, p2, p3 := join("p1"), join("p2"), join("p3")
+	roomID := fp.currentRoom()
+	bal := func(code string) int64 { fp.mu.Lock(); defer fp.mu.Unlock(); return fp.pointsLocked().bal(code) }
+	seats := func(table string, amount int64, ps ...*fakePlayer) []playtogether.TableSeat {
+		var out []playtogether.TableSeat
+		for _, p := range ps {
+			out = append(out, playtogether.TableSeat{PlayerID: p.ID, SessionID: table + "-" + p.Code, Amount: amount})
+		}
+		return out
+	}
+
+	// open → 重送（順序不同）→ settle（加總不對、名單不對、正確）→ 重送
+	st, err := c.TableOpen(ctx, playtogether.TableOpen{RoomID: roomID, TableID: "t1", Seats: seats("t1", 100, p1, p2)})
+	must(t, err)
+	if st.TableStatus != "open" || st.Remaining != 200 || bal("p1") != fakePointsStart-100 {
+		t.Fatalf("open：%+v", st)
+	}
+	st, err = c.TableOpen(ctx, playtogether.TableOpen{RoomID: roomID, TableID: "t1", Seats: seats("t1", 100, p2, p1)})
+	must(t, err)
+	if !st.Replayed || bal("p1") != fakePointsStart-100 {
+		t.Fatalf("重送：%+v", st)
+	}
+	if err := fp.restart(); err == nil || !strings.Contains(err.Error(), "points_table_open") {
+		t.Fatalf("有進行中的牌桌不能重新開始：%v", err)
+	}
+	_, err = c.TableSettle(ctx, playtogether.TableSettle{RoomID: roomID, TableID: "t1", Payouts: []playtogether.TablePayout{{SessionID: "t1-p1", Amount: 150}, {SessionID: "t1-p2", Amount: 0}}})
+	want("加總不對", err, "table_remaining_mismatch")
+	var apiE *playtogether.APIError
+	if !errors.As(err, &apiE) || apiE.Remaining == nil || *apiE.Remaining != 200 || apiE.Table == nil {
+		t.Fatalf("要帶剩餘與現況：%+v", apiE)
+	}
+	_, err = c.TableSettle(ctx, playtogether.TableSettle{RoomID: roomID, TableID: "t1", Payouts: []playtogether.TablePayout{{SessionID: "t1-p1", Amount: 200}}})
+	want("名單不對", err, "payouts_mismatch")
+	settle := playtogether.TableSettle{RoomID: roomID, TableID: "t1", Payouts: []playtogether.TablePayout{{SessionID: "t1-p1", Amount: 170}, {SessionID: "t1-p2", Amount: 30}}}
+	st, err = c.TableSettle(ctx, settle)
+	must(t, err)
+	if st.TableStatus != "settled" || bal("p1") != fakePointsStart+70 {
+		t.Fatalf("settle：%+v", st)
+	}
+	st, err = c.TableSettle(ctx, settle)
+	must(t, err)
+	if !st.Replayed || bal("p1") != fakePointsStart+70 {
+		t.Fatalf("settle 重送：%+v", st)
+	}
+	_, err = c.TableBuyIn(ctx, playtogether.TableBuyIn{RoomID: roomID, PlayerID: p3.ID, TableID: "t1", SessionID: "t1-late", Amount: 10})
+	want("關閉的桌不能轉入", err, "table_closed")
+	if err := fp.restart(); err != nil {
+		t.Fatalf("結算後可以重新開始：%v", err)
+	}
+	epoch := int32(fp.room.Epoch)
+
+	// 先作廢、後 open：沒有人被扣點
+	_, err = c.TableVoid(ctx, roomID, "t2", "open 沒有回應")
+	must(t, err)
+	_, err = c.TableOpen(ctx, playtogether.TableOpen{RoomID: roomID, Epoch: epoch, TableID: "t2", Seats: seats("t2", 50, p1, p2)})
+	want("作廢後 open", err, "table_closed")
+
+	// open 其中一人點數不夠：所有人都不扣點，帶 playerId
+	fp.mu.Lock()
+	fp.pointsLocked().balance["p3"] = 5
+	fp.mu.Unlock()
+	before := bal("p1")
+	_, err = c.TableOpen(ctx, playtogether.TableOpen{RoomID: roomID, Epoch: epoch, TableID: "t3", Seats: seats("t3", 50, p1, p3)})
+	want("點數不夠", err, "insufficient_test_points")
+	if !errors.As(err, &apiE) || apiE.PlayerID != p3.ID || bal("p1") != before {
+		t.Fatalf("要指出是誰、其他人不扣點：%+v", apiE)
+	}
+
+	// 回應遺失：平台處理了，遊戲伺服器收到 504；重送拿到原結果
+	must(t, fp.pointsControl("points-drop", "", ""))
+	_, err = c.TableOpen(ctx, playtogether.TableOpen{RoomID: roomID, Epoch: epoch, TableID: "t4", Seats: seats("t4", 40, p1, p2)})
+	want("回應遺失", err, "gateway_timeout")
+	st, err = c.TableOpen(ctx, playtogether.TableOpen{RoomID: roomID, Epoch: epoch, TableID: "t4", Seats: seats("t4", 40, p1, p2)})
+	must(t, err)
+	if !st.Replayed || st.TableStatus != "open" {
+		t.Fatalf("重送要拿到原結果：%+v", st)
+	}
+	if err := fp.restart(); err == nil || !strings.Contains(err.Error(), "points_table_open") {
+		t.Fatalf("有進行中的牌桌不能重新開始：%v", err)
+	}
+	// 作廢：全部退回
+	before = bal("p1")
+	st, err = c.TableVoid(ctx, roomID, "t4", "測試")
+	must(t, err)
+	if st.TableStatus != "voided" || bal("p1") != before+40 || st.Seats[0].Status != "refunded" || st.Seats[0].Returned != 40 {
+		t.Fatalf("作廢：%+v", st)
+	}
+
+	// 一筆一筆的轉入轉出：最後離座要結清；有人轉出後不能作廢
+	buy := func(table string, p *fakePlayer, amount int64) {
+		t.Helper()
+		_, err := c.TableBuyIn(ctx, playtogether.TableBuyIn{RoomID: roomID, PlayerID: p.ID, Epoch: epoch, TableID: table, SessionID: table + "-" + p.Code, Amount: amount})
+		must(t, err)
+	}
+	buy("t5", p1, 30)
+	buy("t5", p2, 30)
+	_, err = c.TableCashOut(ctx, "t5-p1", 50)
+	must(t, err)
+	_, err = c.TableVoid(ctx, roomID, "t5", "x")
+	want("有人轉出後不能作廢", err, "table_has_cashouts")
+	_, err = c.TableCashOut(ctx, "t5-p2", 0)
+	want("最後離座要結清", err, "table_remaining_mismatch")
+	_, err = c.TableCashOut(ctx, "t5-p2", 10)
+	must(t, err)
+
+	// 牌桌到期：沒有輸贏 → 全部退回；只剩一人 → 他拿剩下的；其他 → 轉人工
+	fp.mu.Lock()
+	fp.pointsLocked().balance["p3"] = 1000
+	fp.mu.Unlock()
+	buy("e1", p1, 20)
+	buy("e1", p2, 20)
+	buy("e2", p1, 20)
+	buy("e2", p2, 20)
+	_, err = c.TableCashOut(ctx, "e2-p1", 35)
+	must(t, err)
+	buy("e3", p1, 20)
+	buy("e3", p2, 20)
+	buy("e3", p3, 20)
+	_, err = c.TableCashOut(ctx, "e3-p1", 50)
+	must(t, err)
+	must(t, fp.pointsControl("points-expire", "", ""))
+	if err := fp.restart(); err != nil {
+		t.Fatalf("到期的桌不擋重新開始：%v", err)
+	}
+	epoch = int32(fp.room.Epoch)
+	b1 := bal("p1")
+	_, err = c.TableCashOut(ctx, "e1-p1", 20)
+	want("到期後轉出", err, "session_expired")
+	if !errors.As(err, &apiE) || apiE.Table == nil || apiE.Table.TableStatus != "timed_out" || bal("p1") != b1+20 {
+		t.Fatalf("到期要全部退回並附結果：%+v %d", apiE, bal("p1"))
+	}
+	fp.mu.Lock()
+	state := fp.pointsStateLocked() // 控制面板更新：相當於定期工作
+	e2, e3 := fp.pointsLocked().tableLocked(roomID, "e2"), fp.pointsLocked().tableLocked(roomID, "e3")
+	fp.mu.Unlock()
+	if e2.Status != "timed_out" || e3.Status != "manual" || len(state.Tables) != 1 {
+		t.Fatalf("到期規則：e2 %s、e3 %s、面板 %d 張", e2.Status, e3.Status, len(state.Tables))
+	}
+	_, err = c.TableCashOut(ctx, "e3-p2", 0)
+	want("轉人工", err, "session_manual")
+	_, err = c.TableSettle(ctx, playtogether.TableSettle{RoomID: roomID, TableID: "e3", Payouts: []playtogether.TablePayout{}})
+	want("轉人工", err, "table_manual")
+
+	// 過了 6 小時的時鐘：剩餘 0 的固定桌號不會到期、可以繼續用
+	clock = clock.Add(7 * time.Hour)
+	buy("fixed", p1, 10)
+	buy("fixed", p2, 10)
+	_, err = c.TableCashOut(ctx, "fixed-p1", 20)
+	must(t, err)
+	_, err = c.TableCashOut(ctx, "fixed-p2", 0)
+	must(t, err)
+	clock = clock.Add(7 * time.Hour)
+	_, err = c.TableBuyIn(ctx, playtogether.TableBuyIn{RoomID: roomID, PlayerID: p1.ID, Epoch: epoch, TableID: "fixed", SessionID: "fixed-r2", Amount: 10})
+	must(t, err)
 }

@@ -2841,9 +2841,17 @@ async function verifyRequest(req, deps) {
 		keyId
 	};
 }
+/**
+* 平台 API 的錯誤。點數牌桌另外帶：playerId（tableOpen 不符合的玩家）、remaining（table_remaining_mismatch 時的桌上剩餘）、
+* tableStatus 與 table（知道是哪張桌時的牌桌現況；table_expired、session_expired 時是平台處理後的結果）
+*/
 var PlatformApiError = class extends Error {
 	status;
 	code;
+	playerId;
+	remaining;
+	tableStatus;
+	table;
 	constructor(status, code) {
 		super(`玩聚平台 API 錯誤：${status} ${code}`);
 		this.status = status;
@@ -2883,7 +2891,20 @@ function createServerClient(options) {
 		const json = await res.json().catch(() => null);
 		if (!res.ok) {
 			const code = json && typeof json === "object" && "error" in json ? String(json.error) : "unknown";
-			throw new PlatformApiError(res.status, code);
+			const err = new PlatformApiError(res.status, code);
+			if (json && typeof json === "object") {
+				const e = json;
+				if (typeof e.playerId === "string") err.playerId = e.playerId;
+				if (typeof e.remaining === "number") err.remaining = e.remaining;
+				if (typeof e.tableStatus === "string") err.tableStatus = e.tableStatus;
+				if (typeof e.tableId === "string" && Array.isArray(e.seats)) err.table = {
+					tableId: e.tableId,
+					tableStatus: err.tableStatus ?? "",
+					remaining: err.remaining ?? 0,
+					seats: e.seats
+				};
+			}
+			throw err;
 		}
 		return json;
 	}
@@ -3039,6 +3060,40 @@ function createServerClient(options) {
 				amount
 			}));
 		},
+		async tableOpen(o) {
+			if (!o.roomId || !refPattern.test(o.tableId) || !Array.isArray(o.seats) || o.seats.length < 2 || o.seats.length > 50 || o.seats.some((x) => !x.playerId || !refPattern.test(x.sessionId) || !Number.isInteger(x.amount) || x.amount <= 0)) throw new PlatformApiError(400, "bad_request");
+			return asTableState(await post("/v1/game/points/table/open", {
+				roomId: o.roomId,
+				epoch: o.epoch,
+				tableId: o.tableId,
+				seats: o.seats.map((x) => ({
+					playerId: x.playerId,
+					sessionId: x.sessionId,
+					amount: x.amount
+				}))
+			}));
+		},
+		async tableSettle(st) {
+			const payouts = st.payouts ?? [];
+			if (!st.roomId || !refPattern.test(st.tableId) || payouts.some((x) => !refPattern.test(x.sessionId) || !Number.isInteger(x.amount) || x.amount < 0)) throw new PlatformApiError(400, "bad_request");
+			return asTableState(await post("/v1/game/points/table/settle", {
+				roomId: st.roomId,
+				tableId: st.tableId,
+				payouts: payouts.map((x) => ({
+					sessionId: x.sessionId,
+					amount: x.amount
+				})),
+				...st.result ? { result: st.result } : {}
+			}));
+		},
+		async tableVoid(roomId, tableId, reason) {
+			if (!roomId || !refPattern.test(tableId) || !reason) throw new PlatformApiError(400, "bad_request");
+			return asTableState(await post("/v1/game/points/table/void", {
+				roomId,
+				tableId,
+				reason
+			}));
+		},
 		async getRoomEntitlements(roomId) {
 			return (await request("GET", `/v1/game/rooms/${encodeURIComponent(roomId)}/entitlements`))?.players ?? {};
 		},
@@ -3144,6 +3199,15 @@ function mockClient() {
 		},
 		async tableCashOut() {
 			throw new PlatformApiError(503, "points_pool_disabled");
+		},
+		async tableOpen() {
+			throw new PlatformApiError(503, "points_pool_disabled");
+		},
+		async tableSettle() {
+			throw new PlatformApiError(503, "points_pool_disabled");
+		},
+		async tableVoid() {
+			throw new PlatformApiError(503, "points_pool_disabled");
 		}
 	};
 }
@@ -3153,6 +3217,11 @@ function asPool(json) {
 	return p;
 }
 var refPattern = /^[A-Za-z0-9._:-]{1,100}$/;
+function asTableState(json) {
+	const t = json;
+	if (!t || typeof t.tableId !== "string" || typeof t.tableStatus !== "string" || !Array.isArray(t.seats)) throw new PlatformApiError(502, "bad_response");
+	return t;
+}
 function checkBet(bet) {
 	if (!bet.roomId || !bet.playerId || !refPattern.test(bet.betId) || !refPattern.test(bet.roundId) || !Number.isInteger(bet.stake) || bet.stake < 0 || bet.payout !== void 0 && (!Number.isInteger(bet.payout) || bet.payout < 0) || !Number.isInteger(bet.epoch)) throw new PlatformApiError(400, "bad_request");
 }

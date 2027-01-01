@@ -233,10 +233,15 @@ func (f *fakePlatform) unkick(player string) {
 	f.mu.Unlock()
 }
 
-func (f *fakePlatform) restart() {
+// restart：房主重新開始。和玩聚平台相同，房間有進行中的點數牌桌時擋下（points_table_open），要先結算或作廢。
+func (f *fakePlatform) restart() error {
 	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.roomHasOpenTableLocked(f.room.ID) {
+		return errors.New("points_table_open：房間有進行中的點數牌桌，遊戲伺服器要先 table/settle 或 table/void 才能重新開始")
+	}
 	f.room.Epoch++
-	f.mu.Unlock()
+	return nil
 }
 
 func (f *fakePlatform) closeRoom() {
@@ -320,6 +325,9 @@ func (f *fakePlatform) handler(panel http.Handler) http.Handler {
 	mux.HandleFunc("POST /v1/game/points/cancel", f.pointsHandler("點數取消", f.pointsCancel))
 	mux.HandleFunc("POST /v1/game/points/table/buyin", f.pointsHandler("牌桌轉入", f.pointsBuyIn))
 	mux.HandleFunc("POST /v1/game/points/table/cashout", f.pointsHandler("牌桌轉出", f.pointsCashOut))
+	mux.HandleFunc("POST /v1/game/points/table/open", f.pointsHandler("整桌轉入", f.pointsTableOpen))
+	mux.HandleFunc("POST /v1/game/points/table/settle", f.pointsHandler("整桌結算", f.pointsTableSettle))
+	mux.HandleFunc("POST /v1/game/points/table/void", f.pointsHandler("作廢牌桌", f.pointsTableVoid))
 	mux.HandleFunc("GET /dev/launch-code", f.launchCode)
 	mux.HandleFunc("OPTIONS /dev/launch-code", f.launchCode)
 	if panel != nil {

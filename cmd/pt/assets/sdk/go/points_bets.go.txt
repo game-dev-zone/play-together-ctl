@@ -16,6 +16,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // PointsBalance 是玩家的點數狀態。
@@ -184,7 +185,8 @@ func (c *Client) CancelBet(ctx context.Context, betID string) (*BetResult, error
 	return &out, nil
 }
 
-// TableBuyIn 入座轉入（坐桌型）：6 小時內沒有轉出，平台把轉入退回。
+// TableBuyIn 入座轉入（坐桌型）。玩家之間的牌桌：整張桌 6 小時沒有成功的轉入或轉出時由平台整桌處理（見下方整桌接口的說明）；
+// 機台型：入座 6 小時內沒有轉出，平台把轉入退回。
 func (c *Client) TableBuyIn(ctx context.Context, in TableBuyIn) (*TableResult, error) {
 	if in.RoomID == "" || in.PlayerID == "" || in.TableID == "" || in.SessionID == "" || in.Amount <= 0 {
 		return nil, errors.New("roomId、playerId、tableId、sessionId 必填，amount 要大於 0")
@@ -203,7 +205,8 @@ func (c *Client) TableBuyIn(ctx context.Context, in TableBuyIn) (*TableResult, e
 	return &out, nil
 }
 
-// TableCashOut 離座轉出桌上剩下的點數（可以是 0）。同一張桌的轉出總和超過轉入總和回 table_overdraw；
+// TableCashOut 離座轉出桌上剩下的點數（可以是 0）。同一張桌的轉出總和超過轉入總和回 table_overdraw；最後一個離座的轉出
+// 必須剛好等於桌上剩餘（table_remaining_mismatch，入座不變，可以用正確金額重送）；牌桌已到期時平台先整桌處理再回 session_expired；
 // 機台型：轉出超過轉入＋1,000 回 bad_amount，淨贏超過這款遊戲今天的派彩上限回 game_payout_limit。
 func (c *Client) TableCashOut(ctx context.Context, sessionID string, amount int64) (*TableResult, error) {
 	if sessionID == "" || amount < 0 {
@@ -214,6 +217,130 @@ func (c *Client) TableCashOut(ctx context.Context, sessionID string, amount int6
 	}
 	var out TableResult
 	if err := c.post(ctx, "/v1/game/points/table/cashout", map[string]any{"sessionId": sessionID, "amount": amount}, "", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// 整桌接口（玩家之間的牌桌，不含機台型；docs/points-game-bets.md「整桌處理」）：
+//   - 一張桌最後一次成功的轉入或轉出超過 6 小時算到期，平台整桌處理：還沒人轉出就全部原額退回、剩餘是 0 就全部轉出 0、
+//     只剩一人就轉出剩餘；其他整桌轉人工（table_manual／session_manual），由平台處理。
+//   - 桌上有入座超過 24 小時時停止新的轉入（table_draining），轉出、TableSettle、TableVoid 照常。
+//   - 最後一個離座的轉出必須剛好等於桌上剩餘（table_remaining_mismatch，APIError.Remaining 是剩餘）。
+//   - TableSettle、TableVoid、到期處理會關閉牌桌：同一個 tableId 在這個房間不能再轉入（table_closed），
+//     固定桌號的遊戲改用「桌號＋局序號」，例如 t1-r42。
+//   - 相同內容重送回原結果（Replayed）與目前的牌桌狀態（TableStatus）；內容不同回 idempotency_conflict。
+
+// TableSeat 是整桌轉入的一位玩家。
+type TableSeat struct {
+	PlayerID  string `json:"playerId"`
+	SessionID string `json:"sessionId"`
+	Amount    int64  `json:"amount"`
+}
+
+// TableOpen 是整桌一次轉入：2～50 人，任何一人不符合就所有人都不扣點（APIError.PlayerID 是哪一位）。
+type TableOpen struct {
+	RoomID  string
+	Epoch   int32
+	TableID string
+	Seats   []TableSeat
+}
+
+// TablePayout 是整桌結算時一個入座拿回的點數（可以是 0）。
+type TablePayout struct {
+	SessionID string `json:"sessionId"`
+	Amount    int64  `json:"amount"`
+}
+
+// TableSettle 是整桌一次轉出：Payouts 剛好列出所有還坐著的入座，加總等於桌上剩餘。房間關閉、局數改變、
+// 玩家被踢、帳號凍結、點數停權之後仍然可以用。
+type TableSettle struct {
+	RoomID  string
+	TableID string
+	Payouts []TablePayout
+	Result  string // 選填，最多 500 字
+}
+
+// TableSeatState 是一個入座目前的狀態。Status：seated（還坐著）、left（已轉出）、refunded（已退回）；
+// Returned 是實際轉出或退回的點數（還坐著時是 0）。
+type TableSeatState struct {
+	PlayerID  string `json:"playerId"`
+	SessionID string `json:"sessionId"`
+	BuyIn     int64  `json:"buyin"`
+	Status    string `json:"status"`
+	Returned  int64  `json:"returned"`
+}
+
+// TableState 是牌桌現況。TableStatus：open、draining（停止轉入）、settled、voided、timed_out、manual、anomaly、legacy_closed。
+type TableState struct {
+	TableID     string           `json:"tableId"`
+	TableStatus string           `json:"tableStatus"`
+	Remaining   int64            `json:"remaining"`
+	Seats       []TableSeatState `json:"seats"`
+	Replayed    bool             `json:"replayed"`
+	TestPoints  bool             `json:"testPoints"`
+}
+
+// TableOpen 整桌一次轉入（open）。
+func (c *Client) TableOpen(ctx context.Context, in TableOpen) (*TableState, error) {
+	if in.RoomID == "" || in.TableID == "" || len(in.Seats) < 2 || len(in.Seats) > 50 {
+		return nil, errors.New("roomId、tableId 必填，seats 要 2～50 人")
+	}
+	for _, s := range in.Seats {
+		if s.PlayerID == "" || s.SessionID == "" || s.Amount <= 0 {
+			return nil, errors.New("每個座位的 playerId、sessionId 必填，amount 要大於 0")
+		}
+	}
+	if c.Mock {
+		return nil, c.poolsDisabled()
+	}
+	var out TableState
+	body := map[string]any{"roomId": in.RoomID, "epoch": in.Epoch, "tableId": in.TableID, "seats": in.Seats}
+	if err := c.post(ctx, "/v1/game/points/table/open", body, "", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TableSettle 整桌一次轉出（settle），完成後關閉牌桌。
+func (c *Client) TableSettle(ctx context.Context, in TableSettle) (*TableState, error) {
+	if in.RoomID == "" || in.TableID == "" {
+		return nil, errors.New("roomId、tableId 必填")
+	}
+	payouts := in.Payouts
+	if payouts == nil {
+		payouts = []TablePayout{} // 沒有人坐著、剩餘 0 時只關閉牌桌
+	}
+	for _, p := range payouts {
+		if p.SessionID == "" || p.Amount < 0 {
+			return nil, errors.New("每筆 payout 的 sessionId 必填，amount 不能是負數")
+		}
+	}
+	if c.Mock {
+		return nil, c.poolsDisabled()
+	}
+	body := map[string]any{"roomId": in.RoomID, "tableId": in.TableID, "payouts": payouts}
+	if in.Result != "" {
+		body["result"] = in.Result
+	}
+	var out TableState
+	if err := c.post(ctx, "/v1/game/points/table/settle", body, "", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// TableVoid 整桌作廢（void）：只有還沒有人轉出時能用，全部原額退回並關閉牌桌。桌號還不存在時也會成功並封住桌號
+// （送出 TableOpen 沒收到回應時，改送 TableVoid 可以確保晚到的 open 不會扣點）。reason 必填，最多 300 字。
+func (c *Client) TableVoid(ctx context.Context, roomID, tableID, reason string) (*TableState, error) {
+	if roomID == "" || tableID == "" || strings.TrimSpace(reason) == "" {
+		return nil, errors.New("roomId、tableId、reason 必填")
+	}
+	if c.Mock {
+		return nil, c.poolsDisabled()
+	}
+	var out TableState
+	if err := c.post(ctx, "/v1/game/points/table/void", map[string]any{"roomId": roomID, "tableId": tableID, "reason": reason}, "", &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

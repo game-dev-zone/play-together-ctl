@@ -5,13 +5,19 @@ package main
 //
 //	即開型（老虎機）       settle：一次送下注額與派彩
 //	有等待時間的局          stake → payoff 或 cancel
-//	坐桌型（玩家之間）      table/buyin → table/cashout：同一張桌的轉出總和不超過轉入總和（table_overdraw）
+//	坐桌型（玩家之間）      table/buyin → table/cashout：同一張桌的轉出總和不超過轉入總和（table_overdraw），
+//	                        最後一人離座要剛好轉出剩下的（table_remaining_mismatch）；
+//	                        或整桌 table/open → table/settle，open 沒有回應時 table/void
 //	機台型（捕魚機）        table/buyin {house: true} → table/cashout：轉出可以多於轉入（一次最多淨贏 1,000，算進每日派彩上限）
 //
 // 本機的簡化（和玩聚平台不同的地方）：
 //   - 點數只存在記憶體，pt dev 結束就清掉；每位玩家第一次用到時有 fakePointsStart 點，控制面板可以再發。
-//   - 不做 6 小時逾時（bet_expired、session_expired、平台自動取消與退回）：本機測試很少開這麼久；要測逾時請到玩聚的預覽環境。
-//   - 沒有帳號凍結、停權（purchases_suspended）與預覽房間（preview_room）。
+//   - 時間不會真的過 6 小時：控制面板「牌桌到期」把還有人坐著的牌桌當成 6 小時沒有活動，之後碰到那張桌的請求
+//     （或控制面板下一次更新，相當於平台的定期工作）依整桌規則處理；注單與機台型不做逾時（bet_expired）。
+//     24 小時停止轉入（table_draining）不模擬。
+//   - 控制面板「下一個回應遺失」：下一個成功的點數寫入照常處理，但回 504，模擬平台處理了、遊戲伺服器沒收到回應
+//     （遊戲伺服器要用相同內容重送，或 table/void）。
+//   - 沒有帳號凍結、停權（purchases_suspended）；預覽房間（preview_room）在玩聚上不能用點數，要在 dev 或 stage 的一般房間測試。
 //   - 專案沒有宣告 economy.platformPointsStake 時，所有點數 API 一律回 403 declaration_required（平台上沒有宣告就不會有注單）。
 //   - 平台核准：控制面板可以切成「未核准」（points_not_approved）或「停權」（points_suspended）；只擋新的操作（查餘額、結算、
 //     先扣、轉入），已經成立的注單與入座仍然可以派彩、取消、轉出（結算一定要完成）；重送已經處理過的請求照樣回傳原結果。
@@ -37,6 +43,9 @@ const (
 	fakePointsStart    = 1000 // 每位玩家一開始的測試點數
 	fakePointsGrant    = 500  // 控制面板「發點數」一次的數量
 	fakeMaxPointTxs    = 200
+	fakeTableIdle      = 6 * time.Hour // 牌桌最後一次成功的轉入或轉出超過這麼久就到期
+	fakeMaxTableSeats  = 50            // 一張桌同時坐著的人數上限
+	fakeReasonMaxLen   = 300
 )
 
 var (
@@ -52,8 +61,17 @@ type fakePoints struct {
 	disabled map[string]bool  // 玩家代號 → 沒有開啟點數玩法
 	bets     map[string]*fakeBet
 	seats    map[string]*fakeSeat
+	tables   map[string]*fakeTable // 房號/tableId → 玩家之間的牌桌
 	txs      []fakePointTx
 	txSeq    int
+	dropNext bool // 下一個成功的寫入回 504（模擬沒有收到回應）
+}
+
+// fakeTable 是玩家之間的牌桌狀態（機台型沒有）。Status：open、settled、voided、timed_out、manual。
+type fakeTable struct {
+	RoomID, TableID, Status          string
+	OpenHash, SettleHash, VoidHash   string
+	LastActivity                     time.Time
 }
 
 type fakeBet struct {
@@ -68,7 +86,7 @@ type fakeBet struct {
 }
 
 type fakeSeat struct {
-	ID, TableID, RoomID, Player, Status string // Status：seated、left
+	ID, TableID, RoomID, Player, Status string // Status：seated、left、refunded（作廢或逾時退回）
 	House                               bool
 	BuyIn                               int64
 	CashOut                             *int64
@@ -92,17 +110,28 @@ type fakePointTx struct {
 type fakePointsErr struct {
 	status     int
 	code, hint string
+	extra      map[string]any // playerId、remaining、牌桌現況
 }
 
 func (e *fakePointsErr) Error() string { return e.code }
 
 func pointsErr(status int, code, hint string) *fakePointsErr {
-	return &fakePointsErr{status, code, hint}
+	return &fakePointsErr{status: status, code: code, hint: hint}
+}
+
+func (e *fakePointsErr) with(extra map[string]any) *fakePointsErr {
+	if e.extra == nil {
+		e.extra = map[string]any{}
+	}
+	for k, v := range extra {
+		e.extra[k] = v
+	}
+	return e
 }
 
 func (f *fakePlatform) pointsLocked() *fakePoints {
 	if f.points == nil {
-		f.points = &fakePoints{approval: "approved", balance: map[string]int64{}, disabled: map[string]bool{}, bets: map[string]*fakeBet{}, seats: map[string]*fakeSeat{}}
+		f.points = &fakePoints{approval: "approved", balance: map[string]int64{}, disabled: map[string]bool{}, bets: map[string]*fakeBet{}, seats: map[string]*fakeSeat{}, tables: map[string]*fakeTable{}}
 	}
 	return f.points
 }
@@ -137,7 +166,7 @@ func sameTaipeiDay(a, b time.Time) bool {
 	return !a.IsZero() && a.In(fakeTaipei).Format(time.DateOnly) == b.In(fakeTaipei).Format(time.DateOnly)
 }
 
-// stakeTodayLocked：這位玩家今天的下注與入座（取消的不算；本機不做退回，所以入座都算）。
+// stakeTodayLocked：這位玩家今天的下注與入座（取消、退回的不算）。
 func (f *fakePlatform) stakeTodayLocked(code string) int64 {
 	p, now, sum := f.pointsLocked(), f.now(), int64(0)
 	for _, b := range p.bets {
@@ -146,7 +175,7 @@ func (f *fakePlatform) stakeTodayLocked(code string) int64 {
 		}
 	}
 	for _, s := range p.seats {
-		if s.Player == code && sameTaipeiDay(s.CreatedAt, now) {
+		if s.Player == code && s.Status != "refunded" && sameTaipeiDay(s.CreatedAt, now) {
 			sum += s.BuyIn
 		}
 	}
@@ -200,10 +229,20 @@ func (f *fakePlatform) pointsHandler(ep string, fn func(r *http.Request, body []
 				msg += "（" + e.hint + "）"
 			}
 			f.logLocked(ep, e.status, msg, true)
-			f.write(w, e.status, map[string]string{"error": e.code})
+			body := map[string]any{"error": e.code}
+			for k, v := range e.extra {
+				body[k] = v
+			}
+			f.write(w, e.status, body)
 			return
 		}
 		out["testPoints"] = true
+		if p := f.pointsLocked(); p.dropNext && r.Method == http.MethodPost && out["replayed"] != true {
+			p.dropNext = false
+			f.logLocked(ep, 504, summary+"（控制面板：已處理，但回應遺失，遊戲伺服器要重送或作廢）", true)
+			f.write(w, 504, map[string]string{"error": "gateway_timeout"})
+			return
+		}
 		f.logLocked(ep, 200, summary, true)
 		f.write(w, 200, out)
 	}
@@ -523,6 +562,18 @@ func (f *fakePlatform) pointsBuyIn(_ *http.Request, body []byte) (map[string]any
 			return nil, "", pointsErr(409, "table_mode_mismatch", "同一張桌不能混用玩家之間的牌桌與機台型（house）")
 		}
 	}
+	t := p.tableLocked(in.RoomID, in.TableID)
+	if !in.House && t != nil {
+		if t.Status == "open" && f.tableDueLocked(t) {
+			f.resolveTableLocked(t)
+		}
+		if t.Status != "open" {
+			return nil, "", f.closedTableErr(t)
+		}
+		if _, seated := p.tableRemainingLocked(in.RoomID, in.TableID); len(seated) >= fakeMaxTableSeats {
+			return nil, "", pointsErr(409, "table_full", fmt.Sprintf("一張桌最多 %d 人同時坐著", fakeMaxTableSeats))
+		}
+	}
 	if err := f.stakeAllowedLocked(code, in.Amount); err != nil {
 		return nil, "", err
 	}
@@ -535,6 +586,13 @@ func (f *fakePlatform) pointsBuyIn(_ *http.Request, body []byte) (map[string]any
 	s := &fakeSeat{ID: in.SessionID, TableID: in.TableID, RoomID: in.RoomID, Player: code, Status: "seated", House: in.House, BuyIn: in.Amount,
 		Hash: h, CreatedAt: f.now(), BuyInBefore: before, BuyInAfter: p.bal(code)}
 	p.seats[in.SessionID] = s
+	if !in.House {
+		if t == nil {
+			t = &fakeTable{RoomID: in.RoomID, TableID: in.TableID, Status: "open"}
+			p.tables[fakeTableKey(in.RoomID, in.TableID)] = t
+		}
+		t.LastActivity = f.now()
+	}
 	return s.buyInReceipt(false), fmt.Sprintf("%s %s %d（桌 %s），剩 %d 點", f.players[code].Name, kind, in.Amount, in.TableID, s.BuyInAfter), nil
 }
 
@@ -559,8 +617,24 @@ func (f *fakePlatform) pointsCashOut(_ *http.Request, body []byte) (map[string]a
 		return nil, "", pointsErr(404, "session_not_found", "")
 	case s.Status == "left" && s.CashOutHash == h:
 		return s.closeReceipt(true), "轉出 " + in.SessionID + replayNote(true), nil
-	case s.Status == "left":
-		return nil, "", pointsErr(409, "session_closed", "這次入座已經轉出")
+	case s.Status == "left" || s.Status == "refunded":
+		return nil, "", pointsErr(409, "session_closed", "這次入座已經轉出或退回")
+	}
+	var t *fakeTable
+	if !s.House {
+		t = p.tableLocked(s.RoomID, s.TableID)
+		if t.Status == "open" && f.tableDueLocked(t) {
+			f.resolveTableLocked(t)
+			if t.Status != "manual" {
+				return nil, "", pointsErr(409, "session_expired", "牌桌超過 6 小時沒有活動，平台已經依規則處理，看回應的 seats").with(f.tableViewLocked(t))
+			}
+		}
+		if t.Status == "manual" {
+			return nil, "", pointsErr(409, "session_manual", "牌桌到期但規則處理不了，已轉給平台人工處理").with(f.tableViewLocked(t))
+		}
+		if t.Status != "open" {
+			return nil, "", f.closedTableErr(t)
+		}
 	}
 	if s.House {
 		if amount > s.BuyIn+fakeMaxHouseWin {
@@ -574,7 +648,7 @@ func (f *fakePlatform) pointsCashOut(_ *http.Request, body []byte) (map[string]a
 	} else {
 		var buyins, cashouts int64
 		for _, o := range p.seats {
-			if o.RoomID == s.RoomID && o.TableID == s.TableID && !o.House {
+			if o.RoomID == s.RoomID && o.TableID == s.TableID && !o.House && o.Status != "refunded" {
 				buyins += o.BuyIn
 				if o.Status == "left" {
 					cashouts += *o.CashOut
@@ -584,19 +658,21 @@ func (f *fakePlatform) pointsCashOut(_ *http.Request, body []byte) (map[string]a
 		if amount > buyins-cashouts {
 			return nil, "", pointsErr(409, "table_overdraw", fmt.Sprintf("桌 %s 目前剩 %d（轉入總和 %d − 已轉出 %d）：玩家之間的牌桌轉出不能超過轉入", s.TableID, buyins-cashouts, buyins, cashouts))
 		}
+		if r, seated := p.tableRemainingLocked(s.RoomID, s.TableID); len(seated) == 1 && amount != r {
+			return nil, "", pointsErr(409, "table_remaining_mismatch", fmt.Sprintf("最後一位離座要剛好轉出桌上剩下的 %d", r)).with(map[string]any{"remaining": r})
+		}
 	}
-	s.CloseBefore = p.bal(s.Player)
 	kind := map[bool]string{true: "機台轉出", false: "牌桌轉出"}[s.House]
-	if amount > 0 {
-		f.addPointTxLocked(s.Player, kind, s.ID, amount)
+	f.closeSeatLocked(s, amount, h, kind)
+	if t != nil {
+		t.LastActivity = f.now()
 	}
-	s.Status, s.CashOut, s.CashOutHash, s.ClosedAt, s.CloseAfter = "left", &amount, h, f.now(), p.bal(s.Player)
 	return s.closeReceipt(false), fmt.Sprintf("%s %s %d（轉入 %d），剩 %d 點", f.players[s.Player].Name, kind, amount, s.BuyIn, s.CloseAfter), nil
 }
 
 // ---------- 控制面板 ----------
 
-// pointsControl：發點數、切換玩家的點數玩法、平台核准的模擬。
+// pointsControl：發點數、切換玩家的點數玩法、平台核准的模擬、牌桌到期、下一個回應遺失。
 func (f *fakePlatform) pointsControl(action, player, text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -617,6 +693,12 @@ func (f *fakePlatform) pointsControl(action, player, text string) error {
 			return fmt.Errorf("bad_approval")
 		}
 		p.approval = text
+	case "points-expire":
+		if f.expireTablesNowLocked() == 0 {
+			return fmt.Errorf("沒有還有人坐著的牌桌")
+		}
+	case "points-drop":
+		p.dropNext = !p.dropNext
 	default:
 		return fmt.Errorf("bad_action")
 	}
@@ -626,6 +708,8 @@ func (f *fakePlatform) pointsControl(action, player, text string) error {
 type fakePointsState struct {
 	Declared bool               `json:"declared"`
 	Approval string             `json:"approval"`
+	DropNext bool               `json:"dropNext"`
+	Tables   []map[string]any   `json:"tables"` // 玩家之間的牌桌（還有人坐著或轉人工的）
 	Players  []fakePointsPlayer `json:"players"`
 	Open     []map[string]any   `json:"open"` // 還沒結束的注單與入座
 	Txs      []fakePointTx      `json:"txs"`
@@ -642,7 +726,8 @@ type fakePointsPlayer struct {
 
 func (f *fakePlatform) pointsStateLocked() fakePointsState {
 	p := f.pointsLocked()
-	s := fakePointsState{Declared: f.pointsStake, Approval: p.approval, Players: []fakePointsPlayer{}, Open: []map[string]any{}, Txs: []fakePointTx{},
+	f.resolveDueTablesLocked() // 相當於平台的定期工作
+	s := fakePointsState{Declared: f.pointsStake, Approval: p.approval, DropNext: p.dropNext, Tables: []map[string]any{}, Players: []fakePointsPlayer{}, Open: []map[string]any{}, Txs: []fakePointTx{},
 		Limits: map[string]int64{"stake": fakeMaxStake, "payout": fakeMaxPayout, "buyIn": fakeMaxBuyIn, "dailyStake": fakeDailyStakeCap, "dailyPayout": fakeMaxPayoutDaily, "houseWin": fakeMaxHouseWin}}
 	for _, code := range f.order {
 		s.Players = append(s.Players, fakePointsPlayer{Code: code, Name: f.players[code].Name, Balance: p.bal(code), Enabled: !p.disabled[code], StakeToday: f.stakeTodayLocked(code)})
@@ -657,6 +742,12 @@ func (f *fakePlatform) pointsStateLocked() fakePointsState {
 			s.Open = append(s.Open, map[string]any{"kind": map[bool]string{true: "機台", false: "牌桌"}[t.House] + " " + t.TableID, "ref": t.ID, "player": f.players[t.Player].Name, "amount": t.BuyIn, "at": t.CreatedAt})
 		}
 	}
+	for _, t := range p.tables {
+		if _, seated := p.tableRemainingLocked(t.RoomID, t.TableID); t.Status == "manual" || (t.Status == "open" && len(seated) > 0) {
+			s.Tables = append(s.Tables, f.tableViewLocked(t))
+		}
+	}
+	sort.Slice(s.Tables, func(i, j int) bool { return s.Tables[i]["tableId"].(string) < s.Tables[j]["tableId"].(string) })
 	sort.Slice(s.Open, func(i, j int) bool { return s.Open[i]["at"].(time.Time).Before(s.Open[j]["at"].(time.Time)) })
 	for i := len(p.txs) - 1; i >= 0 && len(s.Txs) < 50; i-- {
 		s.Txs = append(s.Txs, p.txs[i])

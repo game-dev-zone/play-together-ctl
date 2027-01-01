@@ -128,10 +128,10 @@ func (d *devPanel) control(action, player, text string) error {
 		}
 		f.transcriptDeclined[player] = action == "transcript-decline"
 		return nil
-	case "points-grant", "points-toggle", "points-approval": // 點數（測試）：發點數、切換玩家的點數玩法、平台核准的模擬
+	case "points-grant", "points-toggle", "points-approval", "points-expire", "points-drop": // 點數（測試）：發點數、切換玩家的點數玩法、平台核准的模擬、牌桌到期、回應遺失
 		return f.pointsControl(action, player, text)
 	case "restart":
-		f.restart()
+		return f.restart()
 	case "close":
 		f.closeRoom()
 	case "new-room":

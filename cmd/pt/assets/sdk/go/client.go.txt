@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -216,10 +217,16 @@ type LaunchExchange struct {
 	Entitlements []string `json:"entitlements,omitempty"`
 }
 
-// APIError 是平台 API 回傳的錯誤。
+// APIError 是平台 API 回傳的錯誤。後面幾個欄位只有部分錯誤才有（點數牌桌）：
+// PlayerID 是 table/open 不符合的玩家；Remaining 是 table_remaining_mismatch 時的桌上剩餘；
+// TableStatus 與 Table 是知道是哪張桌時的牌桌現況（table_expired、session_expired 時是平台處理後的結果）。
 type APIError struct {
-	Status int
-	Code   string
+	Status      int
+	Code        string
+	PlayerID    string
+	Remaining   *int64
+	TableStatus string
+	Table       *TableState
 }
 
 func (e *APIError) Error() string {
@@ -289,13 +296,26 @@ func (c *Client) doQuery(ctx context.Context, method, path string, query url.Val
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		var e struct {
-			Error string `json:"error"`
+			Error       string           `json:"error"`
+			PlayerID    string           `json:"playerId"`
+			Remaining   *int64           `json:"remaining"`
+			TableStatus string           `json:"tableStatus"`
+			TableID     string           `json:"tableId"`
+			Seats       []TableSeatState `json:"seats"`
 		}
-		_ = json.NewDecoder(res.Body).Decode(&e)
+		_ = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&e)
 		if e.Error == "" {
 			e.Error = "unknown"
 		}
-		return &APIError{Status: res.StatusCode, Code: e.Error}
+		apiErr := &APIError{Status: res.StatusCode, Code: e.Error, PlayerID: e.PlayerID, Remaining: e.Remaining, TableStatus: e.TableStatus}
+		if e.Seats != nil {
+			ts := &TableState{TableID: e.TableID, TableStatus: e.TableStatus, Seats: e.Seats}
+			if e.Remaining != nil {
+				ts.Remaining = *e.Remaining
+			}
+			apiErr.Table = ts
+		}
+		return apiErr
 	}
 	if out == nil {
 		return nil

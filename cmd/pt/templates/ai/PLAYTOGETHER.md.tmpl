@@ -147,12 +147,12 @@
 
 **沒有宣告就不要用，也不要自己加宣告**（宣告照實際玩法由開發者決定；沒有宣告時平台一律回 403 `declaration_required`）。宣告了的專案，點數一律由遊戲伺服器經平台的點數下注接口扣與派，畫面端只送操作：
 
-1. **依玩法選流程**：即開型（老虎機）用 [[if eq .Server "node"]]`platform.settleBet`[[else]]`pt.SettleBet`[[end]] 一次送下注額與派彩；有等待時間的局用 [[if eq .Server "node"]]`platform.stakeBet` → `platform.payoffBet`（沒中送 0）或 `platform.cancelBet`[[else]]`pt.StakeBet` → `pt.PayoffBet`（沒中送 0）或 `pt.CancelBet`[[end]]；玩家之間的牌桌（撲克、麻將）用 [[if eq .Server "node"]]`platform.tableBuyIn` → `platform.tableCashOut`[[else]]`pt.TableBuyIn` → `pt.TableCashOut`[[end]]（同一張桌的轉出總和不能超過轉入）；玩家對遊戲的機台（捕魚機）一樣轉入、轉出，但入座帶 [[if eq .Server "node"]]`house: true`[[else]]`House: true`[[end]]（轉出可以多於轉入，有上限）。玩家的點數用 [[if eq .Server "node"]]`platform.getPointsBalance`[[else]]`pt.GetPointsBalance`[[end]] 查。[[if eq .GameServer "none"]]**這個專案宣告沒有遊戲伺服器，所以不能用**；要用時先提出架構變更（架構原則 1）。[[end]]
+1. **依玩法選流程**：即開型（老虎機）用 [[if eq .Server "node"]]`platform.settleBet`[[else]]`pt.SettleBet`[[end]] 一次送下注額與派彩；有等待時間的局用 [[if eq .Server "node"]]`platform.stakeBet` → `platform.payoffBet`（沒中送 0）或 `platform.cancelBet`[[else]]`pt.StakeBet` → `pt.PayoffBet`（沒中送 0）或 `pt.CancelBet`[[end]]；玩家之間的牌桌（撲克、麻將）建議整桌處理：開局 [[if eq .Server "node"]]`platform.tableOpen`[[else]]`pt.TableOpen`[[end]]（所有人一次轉入，任何一人不符合就都不扣點）、結束 [[if eq .Server "node"]]`platform.tableSettle`[[else]]`pt.TableSettle`[[end]]（所有還坐著的人一次轉出，加總剛好等於桌上剩下的）、開局沒收到回應或要放棄這局時 [[if eq .Server "node"]]`platform.tableVoid`[[else]]`pt.TableVoid`[[end]]（沒有人轉出過時全部原額退回，之後這個 tableId 不能再用）；中途加入或離開用 [[if eq .Server "node"]]`platform.tableBuyIn` → `platform.tableCashOut`[[else]]`pt.TableBuyIn` → `pt.TableCashOut`[[end]]（同一張桌的轉出總和不能超過轉入，最後一位離座要剛好轉出桌上剩下的，否則 409 `table_remaining_mismatch`）。牌桌還有人坐著時房主不能重新開始（`points_table_open`）；最後一次成功的轉入或轉出超過 6 小時，平台整桌處理（沒有輸贏全部退回、剩 0 轉出 0、只剩一人拿剩下的，其他轉平台人工處理）；玩家對遊戲的機台（捕魚機）一樣轉入、轉出，但入座帶 [[if eq .Server "node"]]`house: true`[[else]]`House: true`[[end]]（轉出可以多於轉入，有上限）。玩家的點數用 [[if eq .Server "node"]]`platform.getPointsBalance`[[else]]`pt.GetPointsBalance`[[end]] 查。[[if eq .GameServer "none"]]**這個專案宣告沒有遊戲伺服器，所以不能用**；要用時先提出架構變更（架構原則 1）。[[end]]
 2. **平台核准**：點數功能要先在玩聚的開發者頁申請、由平台核准才能用；沒核准回 403 `points_not_approved`，停權回 403 `points_suspended`（已經成立的注單與入座仍然可以結束）。這兩個錯誤不要重試，讓玩家知道目前不能用點數。
-3. **一定要結算**：每張先扣的注單都要派彩或取消，每次入座都要轉出（可以是 0），包括玩家離線、房間結束、遊戲伺服器重新啟動，玩家的點數才會回來。扣款請求逾時沒收到回應時，用同一個 betId 取消。
+3. **一定要結算**：每張先扣的注單都要派彩或取消，每次入座都要轉出（可以是 0）或整桌結算，包括玩家離線、房間結束、遊戲伺服器重新啟動，玩家的點數才會回來。扣款請求逾時沒收到回應時，用同一個 betId 取消；整桌轉入沒收到回應時，用相同內容重送（回應的 `tableStatus` 是目前的狀態）或作廢牌桌。
 4. **識別碼冪等**：`betId`、`sessionId` 在這款遊戲裡唯一，由遊戲伺服器產生並保存；同一個識別碼重送相同內容回傳原結果（`replayed`），不會重複扣點，內容不同回 409 `idempotency_conflict`。下注與入座要帶房間目前的局數（`epoch`）。
 5. **目前只有測試點數**（回應的 `testPoints`）；正式環境是否、什麼時候開放由玩聚平台決定，介面上不要宣稱可以兌現或獲利。
-6. **本機測試**：`pt dev` 的假平台有相同的接口、上限與錯誤代碼；控制面板的「點數（測試）」可以看每位玩家的點數、發點數、切換玩家的點數玩法、模擬平台核准（核准／未核准／停權），並列出還沒結束的注單與入座。
+6. **本機測試**：`pt dev` 的假平台有相同的接口、上限與錯誤代碼；控制面板的「點數（測試）」可以看每位玩家的點數、發點數、切換玩家的點數玩法、模擬平台核准（核准／未核准／停權）、「牌桌到期」（當成 6 小時沒有活動）、「下一個回應遺失」（平台處理了但回 504），並列出玩家之間的牌桌與還沒結束的注單與入座。
 
 ## 玩聚平台硬性規則（`pt` 會擋下，`-skip-check` 不能略過）
 

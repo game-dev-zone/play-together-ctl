@@ -51,6 +51,7 @@
         <button data-act="close" class="danger" title="房主或管理員關閉房間">關閉房間</button>
         <button data-act="new-room" title="關房後開一間新的房間">開新房間</button>
       </div>
+      <p id="room-msg" class="muted" style="margin:8px 0 0; color:var(--danger)" role="status"></p>
       <p class="muted" style="margin:10px 0 0">遊戲伺服器每次查成員才會知道（範本預設 10 秒一次）。</p>
     </section>
 
@@ -84,9 +85,20 @@
       <button data-approval="pending" title="還沒核准：查餘額、結算、先扣、轉入回 403 points_not_approved">未核准</button>
       <button data-approval="suspended" title="團隊或遊戲被停權：新的操作回 403 points_suspended，已經成立的注單與入座仍然可以派彩、取消、轉出">停權</button>
     </div>
+    <div class="row" style="margin-bottom:8px">
+      <span class="muted">模擬：</span>
+      <button id="pts-expire" title="把還有人坐著的玩家之間牌桌當成 6 小時沒有活動：下一個碰到那張桌的請求（或這頁下一次更新，相當於平台的定期工作）依整桌規則處理：沒有輸贏全部退回、剩 0 轉出 0、只剩一人拿剩下的，其他轉人工">牌桌到期</button>
+      <button id="pts-drop" title="下一個成功的點數寫入照常處理，但回 504：模擬平台處理了、遊戲伺服器沒收到回應。遊戲伺服器要用相同內容重送（拿到原結果），或作廢牌桌">下一個回應遺失</button>
+      <span id="pts-sim" class="muted"></span>
+    </div>
     <table>
       <thead><tr><th>玩家</th><th>測試點數</th><th>今天已下注／入座</th><th>點數玩法</th><th></th></tr></thead>
       <tbody id="pts-players"></tbody>
+    </table>
+    <h3 style="font-size:.9rem; margin:12px 0 4px">玩家之間的牌桌</h3>
+    <p class="muted" style="margin:0 0 4px">還有人坐著或轉人工的桌。有進行中的牌桌時房主不能重新開始（points_table_open），遊戲伺服器要先 table/settle 或 table/void。</p>
+    <table>
+      <tbody id="pts-tables"></tbody>
     </table>
     <h3 style="font-size:.9rem; margin:12px 0 4px">還沒結束的注單與入座</h3>
     <p class="muted" style="margin:0 0 4px">遊戲伺服器一定要派彩、取消或轉出，玩家的點數才會回來。</p>
@@ -183,7 +195,7 @@
     return u.toString();
   }
 
-  document.querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', () => control(b.dataset.act)));
+  document.querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', async () => { $('room-msg').textContent = await control(b.dataset.act); }));
   function nextCode() {
     let n = players.length + 1;
     while (players.some((p) => p.code === 'p' + n)) n++;
@@ -201,6 +213,9 @@
   // 點數（測試）
   document.querySelectorAll('button[data-approval]').forEach((b) => b.addEventListener('click', () => control('points-approval', '', b.dataset.approval)));
   const APPROVAL_LABEL = { approved: '核准', pending: '未核准', suspended: '停權' };
+  $('pts-expire').addEventListener('click', async () => { $('pts-sim').textContent = (await control('points-expire')) || '已到期，下一次更新時處理'; });
+  $('pts-drop').addEventListener('click', () => control('points-drop'));
+  const TABLE_LABEL = { open: '進行中', manual: '轉人工' };
   function renderPoints(pt) {
     const L = pt.limits;
     $('pts-lead').textContent = pt.declared
@@ -230,6 +245,21 @@
       en.append(p.enabled ? el('span', '已開啟', 'tag ok') : el('span', '沒有開啟', 'tag bad'));
       tr.append(el('td', p.name), el('td', String(p.balance), 'st'), el('td', `${p.stakeToday} / ${L.dailyStake}`, 'st'), en, act);
       tbody.append(tr);
+    }
+    $('pts-drop').classList.toggle('on', !!pt.dropNext);
+    const tables = $('pts-tables');
+    tables.replaceChildren();
+    if (!pt.tables || !pt.tables.length) {
+      const tr = el('tr');
+      tr.append(el('td', '沒有', 'muted'));
+      tables.append(tr);
+    }
+    for (const tb of pt.tables || []) {
+      const tr = el('tr');
+      const seated = tb.seats.filter((x) => x.status === 'seated').length;
+      tr.append(el('td', tb.tableId), el('td', TABLE_LABEL[tb.tableStatus] || tb.tableStatus, tb.tableStatus === 'manual' ? 'tag bad' : ''),
+        el('td', `${seated} 人坐著`, 'st'), el('td', `桌上 ${tb.remaining}`, 'st'));
+      tables.append(tr);
     }
     const open = $('pts-open');
     open.replaceChildren();
